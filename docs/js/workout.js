@@ -13,7 +13,8 @@ let noteOpen = false;
 let wakeLock = null;
 let audio = null;
 let beeps = [];
-let restDone = true;
+let restSmall = false; // Timer als schmale Leiste, damit die Eingabe sichtbar ist
+let restOver = false; // Pause ist gerade abgelaufen
 
 const isOpen = () => Boolean(root && root.isConnected);
 const exercise = () => state.active.exercises[state.active.current];
@@ -62,19 +63,19 @@ const startRest = seconds => {
   if (!seconds) return stopRest();
   state.active.restTotal = seconds;
   state.active.restEnd = Date.now() + seconds * 1000;
-  restDone = false;
+  restSmall = false;
+  restOver = false;
   scheduleBeeps(seconds);
 };
 const stopRest = () => {
   state.active.restEnd = null;
-  restDone = true;
+  restOver = false;
   cancelBeeps();
 };
 const extendRest = seconds => {
   const left = Math.max(0, (state.active.restEnd - Date.now()) / 1000) + seconds;
   state.active.restTotal = Math.max(state.active.restTotal, left);
   state.active.restEnd = Date.now() + left * 1000;
-  restDone = false;
   scheduleBeeps(left);
 };
 
@@ -82,16 +83,22 @@ const tick = () => {
   if (!isOpen() || !state.active) return;
   const clock = root.querySelector('[data-elapsed]');
   if (clock) clock.textContent = fmt.clock((Date.now() - state.active.startedAt) / 1000);
-  const bar = root.querySelector('.rest');
-  if (!bar || !state.active.restEnd) return;
+  const rest = root.querySelector('.rest');
+  if (!rest || !state.active.restEnd) return;
   const left = (state.active.restEnd - Date.now()) / 1000;
-  if (left <= 0 && !restDone) {
-    restDone = true;
+  if (left <= 0) {
+    // Der Ton ist schon eingeplant und spielt gerade, deshalb hier kein stopRest.
+    state.active.restEnd = null;
+    restOver = true;
+    save();
     if (left > -3) navigator.vibrate?.([250, 120, 250]);
+    // Wer gerade tippt, behält Tastatur und Eingabefeld.
+    if (root.querySelector('.dock').contains(document.activeElement) && document.activeElement.matches('input')) rest.remove();
+    else root.querySelector('.dock').replaceWith(dock());
+    return;
   }
-  bar.classList.toggle('over', left <= 0);
-  bar.querySelector('.rest-time').textContent = left > 0 ? fmt.clock(Math.ceil(left)) : 'Weiter geht\'s';
-  bar.querySelector('.rest-fill').style.transform = `scaleX(${Math.max(0, left / state.active.restTotal)})`;
+  rest.querySelector('.rest-time').textContent = fmt.clock(Math.ceil(left));
+  rest.querySelector('.rest-fill').style.transform = `scaleX(${left / state.active.restTotal})`;
 };
 setInterval(tick, 250);
 
@@ -106,6 +113,7 @@ const change = fn => {
 const jump = i => change(() => {
   state.active.current = i;
   selected = null;
+  restOver = false;
   noteOpen = false;
   window.scrollTo(0, 0);
 });
@@ -161,8 +169,8 @@ const confirmReset = () => confirmSheet('Tag zurücksetzen?',
     resetWorkout();
     selected = null;
     noteOpen = false;
-    draw();
     window.scrollTo(0, 0);
+    draw();
   });
 
 const swap = () => {
@@ -174,8 +182,8 @@ const swap = () => {
     swapExercise(state.active.current, name);
     selected = null;
     noteOpen = false;
-    draw();
     window.scrollTo(0, 0);
+    draw();
   };
   sheet('Übung tauschen', close => {
     const input = h('input', { type: 'text', id: 'swap-name', autocomplete: 'off', placeholder: 'Name der Übung' });
@@ -218,29 +226,30 @@ const compare = (now, before) => {
     diff ? `${diff > 0 ? '+' : '−'}${fmt.kg(Math.abs(diff))} ${unit}` : 'wie zuletzt');
 };
 
-/** Hinweis zur heutigen Vorgabe. */
+/** Hinweis zur heutigen Vorgabe, bewusst nur eine Zeile. */
 const advice = e => {
   const started = e.sets.some(s => s.done);
-  if (e.kind === 'up') return h('p', { class: 'hint good' }, `Letztes Mal alle Sätze geschafft. Heute ${fmt.kg(e.step)} kg mehr.`);
-  if (e.kind === 'new') return h('p', { class: 'hint' }, 'Erstes Mal: Wähle ein Gewicht, bei dem am Satzende noch 1 bis 2 Wiederholungen möglich wären.');
-  if (e.kind === 'comeback') return h('p', { class: 'hint' }, `Nach ${e.days} Tagen Pause steigst du heute leichter ein. Nächstes Mal geht es zurück zum alten Gewicht.`);
-  if (e.kind === 'return') return h('p', { class: 'hint good' }, 'Nach der leichten Einheit geht es zurück zu deinem Arbeitsgewicht.');
+  const line = (text, good, button) => h('p', { class: `advice ${good ? 'good' : ''}` }, h('span', {}, text), button);
+  const light = text => h('button', { class: 'btn small', onclick: () => change(() => toggleLight(e)) }, text);
+  if (e.kind === 'up') return line(`Heute ${fmt.kg(e.step)} kg mehr als letztes Mal`, true);
+  if (e.kind === 'new') return line('Erstes Mal: noch 1 bis 2 Wdh. Reserve lassen');
+  if (e.kind === 'comeback') return line(`Nach ${e.days} Tagen Pause heute leichter`);
+  if (e.kind === 'return') return line('Heute zurück zu deinem Arbeitsgewicht', true);
   if (e.kind !== 'stall') return null;
-  if (e.beforeLight) {
-    return h('div', { class: 'hint' }, 'Heute leichter zur Erholung. Nächstes Mal geht es zurück zum alten Gewicht.',
-      !started && h('button', { class: 'btn small', onclick: () => change(() => toggleLight(e)) }, 'Rückgängig'));
-  }
-  return !started && h('div', { class: 'hint' },
-    `Seit ${e.count} Trainings kein Fortschritt. Trainiere heute leichter oder tausche die Übung.`,
-    h('button', { class: 'btn small', onclick: () => change(() => toggleLight(e)) }, 'Heute leichter'));
+  if (e.beforeLight) return line('Heute leichter zur Erholung', false, !started && light('Rückgängig'));
+  return !started && line(`Seit ${e.count} Trainings kein Fortschritt`, false, light('Heute leichter'));
 };
 
 const hasWarmup = e => e.repMax <= 10 || e.warmShow;
+const warmupList = e => (hasWarmup(e) && !e.sets.some(s => s.done) ? warmupSets(e.sets[0]?.w, e) : []);
 const warmup = e => {
-  const sets = hasWarmup(e) && !e.sets.some(s => s.done) ? warmupSets(e.sets[0]?.w, e) : [];
+  const sets = warmupList(e);
   const done = e.warmDone || [];
+  if (sets.length && sets.every((_, i) => done.includes(i))) {
+    return h('p', { class: 'warmup advice good' }, icon('check'), h('span', {}, 'Aufgewärmt'));
+  }
   return h('div', { class: 'warmup', hidden: !sets.length },
-    h('span', { class: 'muted small' }, 'Aufwärmen, zählt nicht in die Statistik'),
+    h('span', { class: 'muted small' }, 'Aufwärmen'),
     h('div', { class: 'warm-sets' }, sets.map((s, i) => h('button', {
       class: `warm ${done.includes(i) ? 'done' : ''}`, 'aria-pressed': String(done.includes(i)),
       onclick: () => change(() => {
@@ -374,14 +383,60 @@ const stepper = (set, field, label, steps, mode) => {
     steps.map(v => button(-v)), input, [...steps].reverse().map(v => button(v)));
 };
 
+const panel = (a, e, at) => {
+  if (at < 0) {
+    const next = nextOpen();
+    return h('div', { class: 'panel' }, next < 0
+      ? h('button', { class: 'btn primary big', onclick: finish }, 'Training beenden')
+      : h('button', { class: 'btn primary big', onclick: () => jump(next) }, `Nächste Übung: ${a.exercises[next].name}`, icon('next')));
+  }
+  const set = e.sets[at];
+  return h('div', { class: 'panel' },
+    h('div', { class: `panel-title ${restOver ? 'good over' : ''}` }, `${restOver ? 'Pause vorbei: ' : ''}Satz ${at + 1} von ${e.sets.length}`),
+    stepper(set, 'w', 'Gewicht (kg)', weightSteps(e), 'decimal'),
+    stepper(set, 'r', 'Wiederholungen', [1], 'numeric'),
+    set.done
+      ? h('div', { class: 'btn-row' },
+        h('button', { class: 'btn', onclick: () => change(() => { set.done = false; }) }, 'Wieder öffnen'),
+        h('button', { class: 'btn primary', onclick: () => completeSet(e, at) }, 'Übernehmen'))
+      : h('button', { class: 'btn primary big', onclick: () => completeSet(e, at) }, icon('check'), 'Satz geschafft'));
+};
+
+/** Was nach der Pause kommt. Ein Tipp öffnet die Eingabe oder die nächste Übung, der Timer läuft weiter. */
+const upNext = (a, e, at) => {
+  if (at < 0) {
+    const next = nextOpen();
+    return next < 0 ? null : h('button', { class: 'up-next', onclick: () => jump(next) },
+      h('span', { class: 'muted small block' }, 'Nächste Übung'), h('strong', {}, a.exercises[next].name), icon('next'));
+  }
+  const warm = warmupList(e).find((_, i) => !(e.warmDone || []).includes(i));
+  const open = () => { restSmall = true; draw(); };
+  return h('button', { class: 'up-next', onclick: open },
+    h('span', { class: 'muted small block' }, warm ? 'Danach Aufwärmsatz' : `Danach Satz ${at + 1} von ${e.sets.length}`),
+    h('strong', {}, warm ? setText(warm) : setText(e.sets[at])), icon('next'));
+};
+
+/** Unterer Bereich: in der Pause der große Timer, sonst die Eingabe für den aktuellen Satz. */
+const dock = () => {
+  const a = state.active;
+  const e = exercise();
+  const at = activeIndex(e);
+  const fill = h('div', { class: 'rest-fill' });
+  const time = h('span', { class: 'rest-time', role: 'timer' });
+  const more = h('button', { class: 'btn', onclick: () => change(() => extendRest(30)) }, '+30 Sek.');
+  const end = h('button', { class: 'btn', onclick: () => change(stopRest) }, 'Pause beenden');
+  if (a.restEnd && !restSmall) {
+    return h('div', { class: 'dock' }, h('div', { class: 'rest big' }, fill, time, upNext(a, e, at), h('div', { class: 'btn-row' }, more, end)));
+  }
+  return h('div', { class: 'dock' }, a.restEnd && h('div', { class: 'rest' }, fill, time, more, end), panel(a, e, at));
+};
+
 const draw = () => {
   const a = state.active;
   if (!a) return;
   const e = exercise();
   const at = activeIndex(e);
   const last = lastExercise(state.sessions, e.name);
-  const allDone = a.exercises.every(isDone);
-  const next = nextOpen();
 
   const goal = [
     `${e.sets.length} × ${fmt.reps(e)} Wdh.`,
@@ -392,27 +447,12 @@ const draw = () => {
     h('li', {}, h('button', {
       class: `set ${s.done ? 'done' : ''} ${i === at ? 'active' : ''}`,
       'aria-current': i === at ? 'true' : null,
-      onclick: () => { selected = i; draw(); }
+      onclick: () => { selected = i; restSmall = true; draw(); }
     },
     h('span', { class: 'set-no' }, s.done ? icon('check') : `${i + 1}`),
     h('span', { class: 'set-val' }, setText(s)),
     last?.sets[i] && (s.done ? compare(s, last.sets[i])
       : h('span', { class: 'muted' }, `zuletzt ${fmt.kg(last.sets[i].w)} × ${last.sets[i].r}`))))));
-
-  const panel = at >= 0
-    ? h('div', { class: 'panel' },
-      h('div', { class: 'panel-title' }, `Satz ${at + 1} von ${e.sets.length}`),
-      stepper(e.sets[at], 'w', 'Gewicht (kg)', weightSteps(e), 'decimal'),
-      stepper(e.sets[at], 'r', 'Wiederholungen', [1], 'numeric'),
-      e.sets[at].done
-        ? h('div', { class: 'btn-row' },
-          h('button', { class: 'btn', onclick: () => change(() => { e.sets[at].done = false; }) }, 'Wieder öffnen'),
-          h('button', { class: 'btn primary', onclick: () => completeSet(e, at) }, 'Übernehmen'))
-        : h('button', { class: 'btn primary big', onclick: () => completeSet(e, at) }, icon('check'), 'Satz geschafft'))
-    : h('div', { class: 'panel' },
-      allDone
-        ? h('button', { class: 'btn primary big', onclick: finish }, 'Training beenden')
-        : h('button', { class: 'btn primary big', onclick: () => jump(next) }, `Weiter: ${a.exercises[next].name}`, icon('next')));
 
   const noteField = h('textarea', {
     rows: 2, 'aria-label': 'Notiz zur Übung', placeholder: 'z. B. Sitzhöhe 4, enger Griff', value: e.note,
@@ -430,19 +470,15 @@ const draw = () => {
     h('main', { class: 'workout' },
       h('div', { class: 'ex-nav' },
         h('button', { class: 'icon-btn', 'aria-label': 'Vorige Übung', disabled: a.current === 0, onclick: () => jump(a.current - 1) }, icon('back')),
-        h('button', { class: 'btn small', onclick: overview }, icon('list'), `Übung ${a.current + 1} von ${a.exercises.length}`),
+        h('h1', {}, h('button', { onclick: overview }, h('span', {}, e.name),
+          h('span', { class: 'ex-count' }, h('span', {}, `Übung ${a.current + 1} von ${a.exercises.length}`), icon('down')))),
         h('button', { class: 'icon-btn', 'aria-label': 'Nächste Übung', disabled: a.current === a.exercises.length - 1, onclick: () => jump(a.current + 1) }, icon('next'))),
-      h('div', { class: 'ex-title' }, h('h1', {}, e.name),
+      h('div', { class: 'goal' },
+        h('span', {}, goal, e.planned && h('span', { class: 'muted small block' }, `Ersatz für ${e.planned}`)),
         !isDone(e) && h('button', { class: 'btn small', onclick: swap }, icon('swap'), 'Tauschen')),
-      e.planned && h('p', { class: 'muted' }, `Ersatz für ${e.planned}`),
-      h('p', { class: 'goal' }, goal),
-      last && h('button', { class: 'last-time', onclick: () => showHistory(e) },
-        h('span', {}, h('span', { class: 'muted small block' }, `Letztes Mal am ${fmt.date(last.date)}`),
-          h('strong', {}, setsText(last.sets))),
-        icon('history')),
-      // Der Aufwärmhinweis aus dem Plan ist überflüssig, sobald die App die Sätze selbst berechnet.
-      e.hint && !(/aufwärms/i.test(e.hint) && e.sets[0]?.w > 0) && h('p', { class: 'muted' }, e.hint),
-      last?.note && h('p', { class: 'muted' }, `Letzte Notiz: ${last.note}`),
+      last && h('button', { class: 'last-time', 'aria-label': `Letztes Mal am ${fmt.date(last.date)}: ${setsText(last.sets)}`, onclick: () => showHistory(e) },
+        h('span', { class: 'muted small' }, `Am ${fmt.dateShort(last.date)}`), h('strong', {}, setsText(last.sets)), icon('history')),
+      last?.note && h('p', { class: 'muted one-line' }, `Letzte Notiz: ${last.note}`),
       advice(e),
       warmup(e),
       rows,
@@ -466,18 +502,14 @@ const draw = () => {
             change(() => { e.warmShow = true; });
           }
         }, 'Aufwärmen')),
-      (noteOpen || e.note) && noteField),
-    h('div', { class: 'dock' },
-      a.restEnd && h('div', { class: 'rest' },
-        h('div', { class: 'rest-fill' }),
-        h('span', { class: 'rest-time', role: 'timer' }),
-        h('button', { class: 'btn small', onclick: () => change(() => extendRest(30)) }, '+30 Sek.'),
-        h('button', { class: 'btn small', onclick: () => change(stopRest) }, 'Weiter')),
-      panel));
+      (noteOpen || e.note) && noteField,
+      // Der Aufwärmhinweis aus dem Plan ist überflüssig, sobald die App die Sätze selbst berechnet.
+      e.hint && !(/aufwärms/i.test(e.hint) && e.sets[0]?.w > 0) && h('p', { class: 'muted small' }, e.hint)),
+    dock());
   const current = root.querySelector('.set.active');
   if (current) {
     // Der aktive Satz darf auf kleinen Bildschirmen nicht hinter dem Eingabefeld verschwinden.
-    current.style.scrollMarginBottom = `${root.querySelector('.dock').offsetHeight + 8}px`;
+    current.style.scrollMarginBottom = `${root.querySelector('.dock').offsetHeight + 4}px`;
     current.scrollIntoView({ block: 'nearest' });
   }
   tick();
@@ -488,7 +520,9 @@ export const workoutView = (container, navigate) => {
   go = navigate;
   selected = null;
   noteOpen = false;
-  restDone = !state.active.restEnd || state.active.restEnd < Date.now();
+  restSmall = false;
+  restOver = false;
+  if (state.active.restEnd < Date.now()) state.active.restEnd = null;
   draw();
   keepAwake();
 };

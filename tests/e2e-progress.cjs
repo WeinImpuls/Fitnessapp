@@ -1,7 +1,7 @@
 // Browsertest für Stillstand, Wiedereinstieg und Zusatztag. Start: node tests/e2e-progress.cjs [Ordner]
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
-const { serve } = require('./serve.cjs');
+const { serve, startDay, doSet, assertSetVisible } = require('./serve.cjs');
 
 const shots = process.argv[2];
 const day = ago => new Date(Date.now() - ago * 864e5).toLocaleDateString('sv');
@@ -28,10 +28,10 @@ const session = (ago, w, r = 7) => ({
 
   const stall = async () => {
     const p = await open([28, 21, 14, 7].map(d => session(d, 100)));
-    await p.getByText('Zusatztag').waitFor();
     assert.match(await p.locator('.card.next').textContent(), /^Tag B/);
-    await p.getByRole('button', { name: 'Tag A starten' }).click();
+    await startDay(p, 'Tag A');
     await p.getByText('Seit 3 Trainings kein Fortschritt').waitFor();
+    await assertSetVisible(p, 'Stillstand');
     await shot(p, '30-stillstand');
     await p.getByRole('button', { name: 'Heute leichter' }).click();
     assert.equal(await rows(p), '90 kg × 7');
@@ -41,19 +41,28 @@ const session = (ago, w, r = 7) => ({
     await p.getByRole('button', { name: 'Satz geschafft' }).click();
     assert.equal(await p.getByRole('button', { name: 'Rückgängig' }).count(), 0);
     await shot(p, '31-leichter');
-    await p.getByRole('button', { name: 'Beenden' }).click();
+    await p.getByRole('button', { name: 'Beenden', exact: true }).click();
     await p.getByRole('button', { name: 'Speichern' }).click();
     await p.getByRole('link', { name: 'Training', exact: true }).click();
-    await p.getByRole('button', { name: 'Tag A starten' }).click();
+    await startDay(p, 'Tag A');
     await p.getByText('zurück zu deinem Arbeitsgewicht').waitFor();
     assert.equal(await rows(p), '100 kg × 7');
   };
   const comeback = async () => {
     const p = await open([session(30, 95), session(23, 100)]);
-    await p.getByRole('button', { name: 'Tag A starten' }).click();
+    await startDay(p, 'Tag A');
     await p.getByText('Nach 23 Tagen Pause').waitFor();
     assert.equal(await rows(p), '90 kg × 7');
+    await assertSetVisible(p, 'Wiedereinstieg');
     await shot(p, '32-wiedereinstieg');
+    await p.setViewportSize({ width: 360, height: 640 });
+    await p.reload();
+    await p.locator('.set.active').waitFor();
+    await assertSetVisible(p, 'Kleines Display');
+    await shot(p, '37-klein');
+    await p.locator('.warm').first().click();
+    await p.waitForTimeout(300);
+    await shot(p, '38-klein-pause');
   };
   const goal = async () => {
     // Zwei volle Wochen, dann eine ausgelassene, unabhängig vom heutigen Wochentag
@@ -79,14 +88,15 @@ const session = (ago, w, r = 7) => ({
   };
   const previous = async () => {
     const p = await open([session(14, 95), session(7, 97.5, 8)]);
-    await p.getByRole('button', { name: 'Tag A starten' }).click();
+    await startDay(p, 'Tag A');
     await p.locator('.last-time', { hasText: '97,5 kg × 8/8/8/8' }).waitFor();
     const reps = p.getByLabel('Wiederholungen', { exact: true });
     const weight = p.getByLabel('Gewicht (kg)', { exact: true });
+    await assertSetVisible(p, 'Steigerung');
     for (const [w, r] of [['100', '6'], ['97,5', '9'], ['97,5', '8'], ['97,5', '7']]) {
       await weight.fill(w);
       await reps.fill(r);
-      await p.getByRole('button', { name: 'Satz geschafft' }).click();
+      await doSet(p);
     }
     assert.deepEqual(await p.locator('.delta').allTextContents(), ['+2,5 kg', '+1 Wdh.', 'wie zuletzt', '−1 Wdh.']);
     await shot(p, '40-vergleich');
@@ -97,11 +107,13 @@ const session = (ago, w, r = 7) => ({
   };
   const optional = async () => {
     const p = await open([]);
-    await p.getByRole('button', { name: 'Tag C (optional) starten' }).click();
+    await p.locator('.day[open]').waitFor();
+    assert.equal(await p.locator('.day[open]').count(), 1);
+    await shot(p, '39-startseite');
+    await startDay(p, 'Tag C (optional)');
     await p.getByRole('heading', { name: 'Brustpresse Maschine' }).waitFor();
     await p.goBack();
     await p.getByText('Tag C (optional) läuft').waitFor();
-    await p.locator('.card').last().scrollIntoViewIfNeeded();
     await shot(p, '33-tag-c');
   };
   await Promise.all([stall(), comeback(), goal(), previous(), optional()]);

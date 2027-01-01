@@ -7,7 +7,7 @@ import {
   onSync, syncStatus, isConnected, pendingCount
 } from './store.js';
 import {
-  dateStr, filterRange, sortSessions, nextDayIndex, sessionSets, sessionVolume, weekSpan, weekly, isOptional, mondayOf, addDays, trainingsInWeek, weekStreak,
+  dateStr, filterRange, sortSessions, nextDayIndex, sessionSets, sessionVolume, weekSpan, weekly, mondayOf, addDays, trainingsInWeek, weekStreak,
   exerciseNames, exerciseSeries, muscleSetsPerWeek, bodyweightSeries, records, key
 } from './stats.js';
 
@@ -94,6 +94,9 @@ const weeksSheet = () => sheet('Wochenziel', () => {
   ];
 });
 
+// Von Hand auf- oder zugeklappte Tage, damit ein Abgleich im Hintergrund sie nicht zurücksetzt
+const dayToggled = new Map();
+
 const homeView = () => {
   const { days } = state.plan;
   const next = nextDayIndex(state.plan, state.sessions);
@@ -114,22 +117,27 @@ const homeView = () => {
     goalCard(),
     days.map((d, i) => {
       const last = lastOf(d.name);
-      const sets = d.exercises.reduce((n, e) => n + e.sets, 0);
       const minutes = Math.round((d.exercises.reduce((n, e) => n + e.sets * (40 + e.rest), 0) / 60 + 8) / 5) * 5;
       const begin = () => {
         if (!d.exercises.length) return toast('Dieser Tag hat noch keine Übungen.');
+        dayToggled.clear();
         startWorkout(i);
         go('#/training');
       };
-      return h('section', { class: `card ${i === next && !a ? 'next' : ''}` },
+      const isNext = i === next && !a;
+      return h('details', {
+        class: `card day ${isNext ? 'next' : ''}`, open: dayToggled.get(key(d.name)) ?? isNext
+      },
+      h('summary', { onclick: ev => dayToggled.set(key(d.name), !ev.currentTarget.parentElement.open) },
         h('div', { class: 'card-head' }, h('h2', {}, d.name),
-          i === next && !a && h('span', { class: 'badge' }, 'Als Nächstes dran'),
-          isOptional(d.name) && h('span', { class: 'badge' }, 'Zusatztag')),
-        h('p', { class: 'muted' }, `${fmt.count(d.exercises.length, 'Übung', 'Übungen')}, ${fmt.count(sets, 'Satz', 'Sätze')}, etwa ${minutes} Min.`,
-          last && h('br'), last && `Zuletzt am ${fmt.date(last.date)}`),
+          isNext && h('span', { class: 'badge' }, 'Als Nächstes dran')),
+        h('span', { class: 'muted small' }, `${fmt.count(d.exercises.length, 'Übung', 'Übungen')}, etwa ${minutes} Min.`,
+          last && `, zuletzt ${fmt.dateShort(last.date)}`),
+        icon('down')),
+      h('div', { class: 'day-body' },
         h('ul', { class: 'ex-list' }, d.exercises.map(e =>
           h('li', {}, h('span', {}, e.name), h('span', { class: 'muted' }, `${e.sets} × ${fmt.reps(e)}`)))),
-        !a && h('button', { class: `btn big ${i === next ? 'primary' : ''}`, onclick: begin }, `${d.name} starten`));
+        !a && h('button', { class: `btn big ${isNext ? 'primary' : ''}`, onclick: begin }, `${d.name} starten`)));
     }),
     !days.length && empty('Noch kein Trainingstag', 'Lege unter Plan deinen ersten Trainingstag an.')
   ]);
@@ -518,8 +526,8 @@ const render = () => {
 window.addEventListener('hashchange', () => {
   handleSetupLink();
   document.querySelectorAll('dialog').forEach(d => d.close());
-  render();
   window.scrollTo(0, 0);
+  render();
 });
 
 onSync(() => {
@@ -543,6 +551,7 @@ window.addEventListener('resize', () => {
   lastWidth = innerWidth;
 });
 
+history.scrollRestoration = 'manual';
 handleSetupLink();
 render();
 sync();

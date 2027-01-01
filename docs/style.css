@@ -62,6 +62,13 @@ div.hint { display: flex; align-items: center; justify-content: space-between; g
 div.hint .btn { flex: none; background: var(--surface); }
 div.hint.good { display: block; }
 .empty { text-align: center; padding: 56px 20px; display: grid; gap: 8px; }
+.day { padding: 0; gap: 0; }
+.day summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 14px 16px; color: inherit; font-size: 1rem; list-style: none; }
+.day summary::-webkit-details-marker { display: none; }
+.day summary .card-head { justify-content: flex-start; }
+.day summary .icon { grid-area: 1 / 2 / 3; color: var(--muted); }
+.day[open] summary .icon { transform: rotate(180deg); }
+.day-body { display: grid; gap: 14px; padding: 0 16px 16px; }
 .goal-card { width: 100%; border: 0; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 16px; }
 .goal-text { display: grid; gap: 1px; }
 .goal-dots { display: flex; gap: 6px; flex: none; }
@@ -122,8 +129,7 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 .pick span:last-child { white-space: nowrap; }
 .qr { width: min(100%, 300px); margin: 0 auto; border-radius: 12px; image-rendering: pixelated; }
 
-#toast { position: fixed; left: 16px; right: 16px; top: calc(12px + env(safe-area-inset-top)); z-index: 9; margin: 0 auto; max-width: 480px; padding: 13px 16px; border-radius: 12px; background: var(--text); color: var(--bg); font-weight: 600; text-align: center; opacity: 0; transform: translateY(-20px); transition: .2s; pointer-events: none; }
-#toast.show { opacity: 1; transform: none; }
+#toast { position: fixed; inset: calc(68px + env(safe-area-inset-top)) 16px auto; margin: 0 auto; max-width: 480px; padding: 13px 16px; border: 0; border-radius: 12px; background: var(--text); color: var(--bg); font-weight: 600; text-align: center; pointer-events: none; }
 
 /* Laufendes Training */
 .in-workout { display: flex; flex-direction: column; }
@@ -133,18 +139,25 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 .progress i { display: block; height: 100%; background: var(--good); transform-origin: left; }
 .workout { flex: 1; align-content: start; gap: 9px; padding-bottom: 16px; }
 .workout h1 { text-wrap: balance; }
-.ex-nav { display: flex; align-items: center; justify-content: space-between; }
-.ex-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.ex-title h1 { min-width: 0; padding-top: 4px; }
-.ex-title .btn { flex: none; padding-inline: 11px; }
+.ex-nav { display: flex; align-items: center; justify-content: space-between; margin: 0 -10px; }
+.ex-nav h1 { flex: 1; min-width: 0; font-size: 1.4rem; }
+.ex-nav h1 button { width: 100%; min-height: 52px; padding: 2px 4px; border: 0; background: none; font-weight: inherit; display: grid; justify-items: center; gap: 1px; text-wrap: balance; }
+.ex-count { display: flex; align-items: center; gap: 2px; font-size: .875rem; font-weight: 400; color: var(--muted); }
+.ex-count .icon { width: 18px; height: 18px; }
 .warmup { display: grid; gap: 5px; margin-top: 2px; }
 .warmup[hidden] { display: none; }
 .warm-sets { display: flex; gap: 6px; }
 .warm { flex: 1; min-height: 46px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 4px; border: 1px dashed var(--line); border-radius: 12px; background: none; white-space: nowrap; }
 .warm.done { border-style: solid; color: var(--muted); }
 .warm .icon { width: 18px; height: 18px; color: var(--good); }
-.goal { font-size: 1.05rem; }
-.last-time { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 0; border-radius: 12px; background: var(--surface); text-align: left; }
+.goal { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.goal .btn { flex: none; padding-inline: 12px; }
+.advice { display: flex; align-items: center; gap: 8px; }
+.advice span { flex: 1; }
+.advice .icon { width: 20px; height: 20px; }
+.one-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.last-time { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 12px; border: 0; border-radius: 12px; background: var(--surface); text-align: left; }
+.last-time strong { flex: 1; }
 .last-time .icon { color: var(--muted); }
 .set .delta { font-size: .9rem; font-weight: 600; white-space: nowrap; }
 .sets { display: grid; gap: 6px; margin-top: 4px; }
@@ -168,12 +181,23 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 .rest { position: relative; display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--raised); isolation: isolate; }
 .rest .btn { background: var(--surface); }
 .rest-fill { position: absolute; inset: 0; z-index: -1; background: #4a3226; transform-origin: left; }
+.rest .btn { padding-inline: 12px; font-size: .95rem; }
+.rest.big { flex-direction: column; align-items: stretch; justify-content: space-between; gap: 10px; min-height: 290px; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); }
+.rest.big .rest-time { flex: 1; display: grid; place-items: center; font-size: clamp(5.5rem, 31vw, 8.5rem); line-height: 1; letter-spacing: -.03em; }
+.rest.big .btn { min-height: 56px; font-size: 1.05rem; }
+.up-next { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 8px 12px 8px 14px; border: 0; border-radius: 12px; background: rgb(0 0 0 / .28); text-align: left; }
+.up-next .icon { grid-area: 1 / 2 / 3; }
 .rest-time { flex: 1; font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.rest.over { background: #24442a; }
 @media (max-height: 700px) {
   .stepper input[type=text], .step-btn { height: 50px; }
   .panel { gap: 7px; padding-top: 8px; }
-  .panel-title { display: none; }
+  .in-workout .bar { min-height: 52px; padding-block: 4px; }
+  .workout { gap: 6px; padding-top: 2px; }
+  .ex-nav h1 { font-size: 1.25rem; }
+  .warm { min-height: 44px; }
+  .panel-title:not(.over) { display: none; }
+  .rest.big { min-height: 244px; }
+  .rest.big .rest-time { font-size: 5.2rem; }
 }
 
 /* Plan */
