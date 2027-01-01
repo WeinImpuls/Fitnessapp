@@ -1,0 +1,203 @@
+// Kompletter Durchlauf im Browser. Start: node tests/e2e.cjs [Ordner für Screenshots]
+const { chromium, devices } = require('playwright');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const { readFileSync, existsSync } = require('node:fs');
+const path = require('node:path');
+
+const docs = path.join(__dirname, '../docs');
+const shots = process.argv[2];
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const API = 'https://script.google.com/macros/s/TEST/exec';
+
+(async () => {
+  const { createBackend } = await import('./fake-sheet.mjs');
+  const { defaultPlan } = await import('../docs/js/default-plan.js');
+  const backend = createBackend();
+  backend.run('einrichten');
+  const history = [];
+  for (let w = 10; w >= 1; w--) {
+    defaultPlan.days.forEach((d, i) => {
+      const t = new Date(Date.now() - (w * 7 - i * 3) * 864e5);
+      const date = t.toLocaleDateString('sv');
+      history.push({ id: `h${w}${i}`, date, day: d.name, start: `${date} 18:00`, end: `${date} 19:05`, minutes: 65, bodyweight: 84 - (10 - w) * 0.2, note: '',
+        exercises: d.exercises.map((e, k) => ({ name: e.name, muscle: e.muscle, note: '', sets: Array.from({ length: e.sets }, () => ({ w: 40 + k * 5 + (10 - w) * e.step, r: w === 1 && k === 0 ? e.repMax : e.repMin + 1 })) })) });
+    });
+  }
+
+  const server = http.createServer((req, res) => {
+    const file = path.join(docs, decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
+    if (!existsSync(file)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'text/plain' });
+    res.end(readFileSync(file));
+  }).listen(0);
+  const base = `http://localhost:${server.address().port}/`;
+
+  const browser = await chromium.launch();
+  const context = await browser.newContext({ ...devices['Pixel 7'], locale: 'de-AT' });
+  let online = true;
+  await context.route('https://script.google.com/**', route => online
+    ? route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(backend.post(JSON.parse(route.request().postData()))) })
+    : route.abort());
+  context.setDefaultTimeout(8000);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  page.on('console', m => { if (m.type() === 'error' && !/ERR_FAILED/.test(m.text())) errors.push(m.text()); });
+  const shot = async name => {
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(wide <= 0, `${name}: Inhalt ragt ${wide}px über den Rand`);
+    if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
+  };
+  const sets = () => backend.sheets['Sätze'].rows.filter(r => r.some(v => v !== '')).length - 1;
+
+  // Erster Start ohne Verbindung
+  await page.goto(base);
+  await page.getByText('Als Nächstes dran').waitFor();
+  await shot('01-start');
+  await page.getByRole('button', { name: 'Tag A starten' }).click();
+  await page.getByRole('button', { name: 'Satz geschafft' }).click();
+  await page.getByText('Bitte zuerst das Gewicht eintragen').waitFor();
+  await page.getByLabel('Gewicht (kg)', { exact: true }).fill('82,5');
+  await page.getByRole('button', { name: 'Wiederholungen erhöhen' }).click();
+  await shot('02-erster-satz');
+  await page.getByRole('button', { name: 'Satz geschafft' }).click();
+  await page.locator('.rest-time').waitFor();
+  assert.match(await page.locator('.rest-time').textContent(), /^(3:00|2:5\d)$/);
+  assert.equal(await page.getByLabel('Gewicht (kg)', { exact: true }).inputValue(), '82,5');
+  await page.waitForTimeout(600);
+  await shot('03-pause');
+
+  // Neu laden mitten im Training darf nichts verlieren
+  await page.reload();
+  assert.match(await page.locator('.set').first().textContent(), /82,5 kg × 7/);
+  await page.getByRole('button', { name: 'Weiter', exact: true }).click();
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Satz geschafft' }).click();
+  await page.getByRole('button', { name: 'Weiter: Bankdrücken' }).click();
+  await page.getByRole('heading', { name: 'Bankdrücken' }).waitFor();
+  await page.getByRole('button', { name: /Übung 2 von 7/ }).click();
+  await page.waitForTimeout(100);
+  await shot('04-uebungen');
+  await page.goBack().catch(() => {});
+  await page.goto(`${base}#/training`);
+  await page.getByRole('button', { name: 'Beenden' }).click();
+  await page.getByLabel('Körpergewicht in kg').fill('83,4');
+  await page.getByLabel('Notiz zum Training').fill('=Test');
+  await shot('05-beenden');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await page.getByText('Training gespeichert').waitFor();
+  await shot('06-verlauf');
+
+  // Verbinden, falscher Code zuerst
+  await page.goto(`${base}#/einstellungen`);
+  await page.getByLabel('Adresse der Web-App').fill(API);
+  await page.getByLabel('Verbindungscode').fill('falsch');
+  await page.getByRole('button', { name: 'Verbinden', exact: true }).click();
+  await page.getByText('Der Verbindungscode stimmt nicht.').waitFor();
+  await shot('07-einstellungen');
+  await page.getByLabel('Verbindungscode').fill(backend.token);
+  await page.getByRole('button', { name: 'Verbinden', exact: true }).click();
+  await page.getByText('Jetzt abgleichen').waitFor();
+  await page.getByText('Im Sheet gespeichert').first().waitFor();
+  assert.equal(sets(), 4);
+  assert.equal(backend.sheets.Plan.getLastRow(), 15);
+  await page.getByRole('button', { name: 'Handy verbinden' }).click();
+  await page.locator('.qr').waitFor();
+  await page.waitForTimeout(100);
+  await shot('08-qr');
+
+  // Verlauf aus dem Sheet, offline trainieren, später übertragen
+  backend.post({ action: 'sync', token: backend.token, sessions: history });
+  const before = sets();
+  await page.goto(`${base}#/`);
+  await page.reload();
+  await page.getByText('Zuletzt am').first().waitFor();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(async () => (await caches.keys()).length > 0);
+  await page.waitForTimeout(500);
+  online = false;
+  await context.setOffline(true);
+  await page.reload();
+  await page.getByRole('button', { name: 'Tag B starten' }).click();
+  await page.getByText(/Heute 2,5 kg mehr/).waitFor();
+  await shot('09-steigerung');
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Wiederholungen erhöhen' }).click();
+  await page.getByRole('button', { name: 'Satz geschafft' }).click();
+  await page.getByRole('button', { name: 'Beenden' }).click();
+  await page.getByText('Neue Bestleistung').waitFor();
+  await page.waitForTimeout(100);
+  await shot('10-bestleistung');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await page.getByText('Noch nicht im Sheet').waitFor();
+  assert.equal(sets(), before);
+  online = true;
+  await context.setOffline(false);
+  await page.waitForFunction(() => !document.querySelector('.badge.warn'));
+  assert.equal(sets(), before + 1);
+
+  // Satz korrigieren und Training löschen
+  await page.locator('.history a').first().click();
+  await page.locator('.chip').first().click();
+  await page.getByLabel('Wiederholungen').fill('5');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await page.getByText('Im Sheet gespeichert').waitFor();
+  const col = backend.sheets['Sätze'];
+  assert.equal(col.rows[col.getLastRow() - 1][6], 5);
+  await shot('11-detail');
+  await page.getByRole('button', { name: 'Training löschen' }).click();
+  await page.getByRole('button', { name: 'Löschen', exact: true }).click();
+  await page.waitForFunction(() => location.hash === '#/verlauf');
+  await page.getByText('Im Sheet gespeichert').waitFor();
+  assert.equal(sets(), before);
+
+  // Statistik
+  await page.goto(`${base}#/statistik`);
+  await page.locator('.chart').first().waitFor();
+  await shot('12-statistik');
+  await page.locator('.chart').first().click({ position: { x: 150, y: 80 } });
+  await page.locator('.tip.show').waitFor();
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('.chart .tick')].every(t => t.getBBox().x >= 0)), 'Achsenbeschriftung abgeschnitten');
+  if (shots) await page.screenshot({ path: `${shots}/13-statistik-ganz.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Volumen' }).click();
+  await page.getByRole('button', { name: '30 Tage' }).click();
+
+  // Plan ändern in der App und im Sheet
+  await page.goto(`${base}#/plan/0`);
+  await shot('14-plan');
+  await page.getByRole('button', { name: 'Übung hinzufügen' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Dips');
+  await page.waitForTimeout(100);
+  await shot('15-uebung');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await page.getByText('Im Sheet gespeichert').waitFor();
+  assert.equal(backend.sheets.Plan.rows[8][1], 'Dips');
+  backend.sheets.Plan.rows[8][1] = 'Dips schwer';
+  await page.goto(`${base}#/`);
+  await page.reload();
+  await page.getByText('Dips schwer').waitFor();
+
+  // Zweites Gerät über den Verbindungslink, schmaler Bildschirm
+  const setup = Buffer.from(JSON.stringify([API, backend.token])).toString('base64url');
+  const small = await browser.newContext({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, locale: 'de-AT' });
+  await small.route('https://script.google.com/**', r => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(backend.post(JSON.parse(r.request().postData()))) }));
+  const p2 = await small.newPage();
+  p2.on('pageerror', e => errors.push(String(e)));
+  await p2.goto(`${base}#verbinden=${setup}`);
+  await p2.locator('dialog').getByRole('button', { name: 'Verbinden' }).click();
+  await p2.getByText('Im Sheet gespeichert').first().waitFor();
+  assert.ok(!p2.url().includes('verbinden'));
+  await p2.goto(`${base}#/`);
+  await p2.getByText('Dips schwer').waitFor();
+  await p2.getByRole('button', { name: 'Tag A starten' }).click();
+  await p2.getByRole('button', { name: 'Satz geschafft' }).click();
+  await p2.waitForTimeout(300);
+  assert.ok(await p2.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.ok(await p2.evaluate(() =>
+    document.querySelector('.set.active').getBoundingClientRect().bottom <= document.querySelector('.dock').getBoundingClientRect().top), 'Aktiver Satz ist verdeckt');
+  if (shots) await p2.screenshot({ path: `${shots}/16-schmal.png` });
+
+  assert.deepEqual(errors, []);
+  await browser.close();
+  server.close();
+  console.log('Durchlauf erfolgreich');
+})().catch(async e => { console.error(e); process.exit(1); });

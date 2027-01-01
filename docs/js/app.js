@@ -1,0 +1,488 @@
+// Einstieg: Navigation und alle Ansichten außerhalb des laufenden Trainings.
+import { h, icon, fmt, parseNum, toast, sheet, confirmSheet } from './dom.js';
+import { chart } from './chart.js';
+import { workoutView, tile } from './workout.js';
+import {
+  state, save, startWorkout, deleteSession, touchSession, savePlan, sync, connect,
+  onSync, syncStatus, isConnected, pendingCount
+} from './store.js';
+import {
+  dateStr, filterRange, sortSessions, nextDayIndex, sessionSets, sessionVolume, weekSpan, weekly,
+  exerciseNames, exerciseSeries, muscleSetsPerWeek, bodyweightSeries, records, key
+} from './stats.js';
+
+const app = document.getElementById('app');
+const today = () => dateStr(new Date());
+const go = hash => {
+  if (location.hash === hash || (hash === '#/' && !location.hash)) render();
+  else location.hash = hash;
+};
+
+// ---------- Rahmen ----------
+
+const TABS = [
+  ['#/', 'Training', 'train'], ['#/verlauf', 'Verlauf', 'history'],
+  ['#/statistik', 'Statistik', 'stats'], ['#/plan', 'Plan', 'plan']
+];
+
+const syncText = () => {
+  if (!isConnected()) return 'Nicht verbunden';
+  if (syncStatus.running) return 'Wird übertragen';
+  if (syncStatus.error) return 'Nicht übertragen';
+  return pendingCount() ? 'Noch nicht übertragen' : 'Im Sheet gespeichert';
+};
+const syncClass = () => (!isConnected() || syncStatus.error || pendingCount() ? 'warn' : 'ok');
+
+const page = (title, content, { back } = {}) => {
+  const active = '#/' + (location.hash.split('/')[1] || '');
+  app.className = '';
+  app.replaceChildren(
+    h('header', { class: 'bar' },
+      back && h('a', { class: 'icon-btn', href: back, 'aria-label': 'Zurück' }, icon('back')),
+      h('h1', { class: 'bar-title' }, title),
+      h('a', { class: 'sync', href: '#/einstellungen' }, h('i', { class: syncClass() }), h('span', {}, syncText())),
+      h('a', { class: 'icon-btn', href: '#/einstellungen', 'aria-label': 'Einstellungen' }, icon('gear'))),
+    h('main', {}, content),
+    h('nav', { class: 'tabs', 'aria-label': 'Hauptnavigation' }, TABS.map(([href, label, ic]) =>
+      h('a', { href, 'aria-current': href === active ? 'page' : null }, icon(ic), h('span', {}, label)))));
+};
+
+// ---------- Startseite ----------
+
+const homeView = () => {
+  const { days } = state.plan;
+  const next = nextDayIndex(state.plan, state.sessions);
+  const a = state.active;
+  const lastOf = name => sortSessions(state.sessions).reverse().find(s => key(s.day) === key(name));
+  page('Training', [
+    a && h('section', { class: 'card resume' },
+      h('h2', {}, `${a.day} läuft`),
+      h('p', { class: 'muted' }, `${fmt.int(a.exercises.flatMap(e => e.sets).filter(s => s.done).length)} von ${fmt.int(a.exercises.flatMap(e => e.sets).length)} Sätzen erledigt`),
+      h('button', { class: 'btn primary big', onclick: () => go('#/training') }, 'Training fortsetzen')),
+    !isConnected() && state.sessions.length > 0 && h('a', { class: 'hint', href: '#/einstellungen' },
+      'Deine Trainings liegen nur auf diesem Gerät. Tippe hier, um dein Google Sheet zu verbinden.'),
+    days.map((d, i) => {
+      const last = lastOf(d.name);
+      const sets = d.exercises.reduce((n, e) => n + e.sets, 0);
+      const minutes = Math.round((d.exercises.reduce((n, e) => n + e.sets * (40 + e.rest), 0) / 60 + 8) / 5) * 5;
+      const begin = () => {
+        if (!d.exercises.length) return toast('Dieser Tag hat noch keine Übungen.');
+        startWorkout(i);
+        go('#/training');
+      };
+      return h('section', { class: `card ${i === next && !a ? 'next' : ''}` },
+        h('div', { class: 'card-head' }, h('h2', {}, d.name),
+          i === next && !a && h('span', { class: 'badge' }, 'Als Nächstes dran')),
+        h('p', { class: 'muted' }, `${fmt.count(d.exercises.length, 'Übung', 'Übungen')}, ${fmt.count(sets, 'Satz', 'Sätze')}, etwa ${minutes} Min.`,
+          last && h('br'), last && `Zuletzt am ${fmt.date(last.date)}`),
+        h('ul', { class: 'ex-list' }, d.exercises.map(e =>
+          h('li', {}, h('span', {}, e.name), h('span', { class: 'muted' }, `${e.sets} × ${fmt.reps(e)}`)))),
+        !a && h('button', { class: `btn big ${i === next ? 'primary' : ''}`, onclick: begin }, `${d.name} starten`));
+    }),
+    !days.length && empty('Noch kein Trainingstag', 'Lege unter Plan deinen ersten Trainingstag an.')
+  ]);
+};
+
+const empty = (title, text) => h('div', { class: 'empty' }, h('h2', {}, title), h('p', { class: 'muted' }, text));
+
+// ---------- Verlauf ----------
+
+const historyView = () => {
+  const list = sortSessions(state.sessions).reverse();
+  page('Verlauf', list.length
+    ? h('ul', { class: 'history' }, list.map(s =>
+      h('li', {}, h('a', { class: 'card', href: `#/verlauf/${encodeURIComponent(s.id)}` },
+        h('div', { class: 'card-head' }, h('h2', {}, s.day || 'Training'),
+          s.dirty && h('span', { class: 'badge warn' }, 'Noch nicht im Sheet')),
+        h('p', {}, fmt.dateLong(s.date), s.date.slice(0, 4) !== today().slice(0, 4) && ` ${s.date.slice(0, 4)}`),
+        h('p', { class: 'muted' }, [
+          s.minutes && `${fmt.int(s.minutes)} Min.`, fmt.count(sessionSets(s), 'Satz', 'Sätze'),
+          `${fmt.int(sessionVolume(s))} kg bewegt`
+        ].filter(Boolean).join(', '))))))
+    : empty('Noch keine Trainings', 'Nach deinem ersten Training findest du hier alle Sätze und Gewichte.'));
+};
+
+const sessionView = id => {
+  const s = state.sessions.find(x => x.id === id);
+  if (!s) return go('#/verlauf');
+  const edit = (ex, i) => sheet(`${ex.name}, Satz ${i + 1}`, close => {
+    const w = h('input', { type: 'text', inputmode: 'decimal', id: 'ew', autocomplete: 'off', value: fmt.kg(ex.sets[i].w) });
+    const r = h('input', { type: 'text', inputmode: 'numeric', id: 'er', autocomplete: 'off', value: ex.sets[i].r });
+    const done = () => { touchSession(s); close(); render(); sync(); };
+    return h('form', {
+      onsubmit: ev => {
+        ev.preventDefault();
+        const nw = parseNum(w.value);
+        const nr = Math.round(parseNum(r.value) || 0);
+        if (nw === null || !nr) return toast('Bitte gültige Zahlen eintragen.');
+        ex.sets[i] = { w: nw, r: nr };
+        done();
+      }
+    },
+    h('label', { for: 'ew' }, 'Gewicht in kg'), w,
+    h('label', { for: 'er' }, 'Wiederholungen'), r,
+    h('button', { class: 'btn primary big' }, 'Speichern'),
+    h('button', { type: 'button', class: 'btn text', onclick: () => { ex.sets.splice(i, 1); done(); } }, 'Satz löschen'));
+  });
+  page(s.day || 'Training', [
+    h('p', { class: 'lead' }, `${fmt.dateLong(s.date)} ${s.date.slice(0, 4)}`),
+    h('div', { class: 'tiles' },
+      tile('Dauer', s.minutes ? `${fmt.int(s.minutes)} Min.` : 'k. A.'), tile('Sätze', fmt.int(sessionSets(s))),
+      tile('Volumen', `${fmt.int(sessionVolume(s))} kg`)),
+    s.bodyweight > 0 && h('p', {}, `Körpergewicht: ${fmt.kg(s.bodyweight)} kg`),
+    s.note && h('p', { class: 'hint' }, s.note),
+    s.exercises.map(e => h('section', { class: 'card' },
+      h('h2', {}, e.name),
+      h('div', { class: 'chips' }, e.sets.map((x, i) =>
+        h('button', { class: 'chip', onclick: () => edit(e, i) }, `${fmt.weight(x.w)} × ${x.r}`))),
+      e.note && h('p', { class: 'muted' }, e.note))),
+    h('p', { class: 'muted' }, 'Tippe auf einen Satz, um ihn zu korrigieren.'),
+    h('button', {
+      class: 'btn text danger', onclick: () =>
+        confirmSheet('Training löschen?', 'Das Training wird auch aus dem Google Sheet entfernt.', 'Löschen', () => {
+          deleteSession(s.id);
+          go('#/verlauf');
+        })
+    }, icon('trash'), 'Training löschen')
+  ], { back: '#/verlauf' });
+};
+
+// ---------- Statistik ----------
+
+const filters = { days: 90, exercise: '', metric: 'e1rm' };
+const RANGES = [[30, '30 Tage'], [90, '3 Monate'], [365, '1 Jahr'], [0, 'Alles']];
+const METRICS = [['e1rm', 'Maximalkraft'], ['weight', 'Gewicht'], ['volume', 'Volumen']];
+const METRIC_TEXT = {
+  e1rm: 'Geschätztes Gewicht, das du einmal schaffen würdest. Ab etwa 12 Wiederholungen wird die Schätzung ungenau.',
+  weight: 'Höchstes Gewicht pro Training.',
+  volume: 'Gewicht mal Wiederholungen, alle Sätze eines Trainings zusammen.'
+};
+
+const segmented = (label, options, value, onchange) =>
+  h('div', { class: 'segmented', role: 'group', 'aria-label': label }, options.map(([v, text]) =>
+    h('button', { 'aria-pressed': String(v === value), onclick: () => onchange(v) }, text)));
+
+const statsView = () => {
+  if (!state.sessions.length) {
+    return page('Statistik', empty('Noch nichts auszuwerten', 'Nach dem ersten Training siehst du hier Kraftverlauf, Volumen und Sätze pro Muskelgruppe.'));
+  }
+  const set = (k, v) => {
+    const y = window.scrollY;
+    filters[k] = v;
+    statsView();
+    window.scrollTo(0, y);
+  };
+  const width = Math.min(app.clientWidth || innerWidth, 640) - 64;
+  const list = filterRange(state.sessions, filters.days, today());
+  const names = exerciseNames(state.sessions);
+  if (!names.some(n => key(n) === key(filters.exercise))) {
+    const planned = state.plan.days.flatMap(d => d.exercises).map(e => e.name);
+    filters.exercise = names.find(n => planned.slice(0, 1).some(p => key(p) === key(n))) || names[0] || '';
+  }
+  const weeks = weekSpan(list, today());
+  const body = [segmented('Zeitraum', RANGES, filters.days, v => set('days', v))];
+
+  if (!list.length) {
+    page('Statistik', [...body, empty('Kein Training in diesem Zeitraum', 'Wähle oben einen längeren Zeitraum.')]);
+    return;
+  }
+
+  body.push(h('div', { class: 'tiles' },
+    tile('Trainings', fmt.int(list.length)),
+    tile('Pro Woche', fmt.one(list.length / weeks)),
+    tile('Bewegt', `${fmt.one(list.reduce((n, s) => n + sessionVolume(s), 0) / 1000)} t`)));
+
+  const series = exerciseSeries(list, filters.exercise);
+  const points = series.map(p => ({ date: p.date, value: p[filters.metric] }));
+  const delta = points.length > 1 ? points[points.length - 1].value - points[0].value : null;
+  body.push(h('section', { class: 'card' },
+    h('h2', {}, 'Fortschritt pro Übung'),
+    h('select', { 'aria-label': 'Übung', onchange: ev => set('exercise', ev.target.value) },
+      names.map(n => h('option', { value: n, selected: key(n) === key(filters.exercise) }, n))),
+    segmented('Kennzahl', METRICS, filters.metric, v => set('metric', v)),
+    points.length ? [
+      h('p', { class: 'figure' }, h('strong', {}, `${fmt.one(points[points.length - 1].value)} kg`),
+        delta !== null && h('span', { class: delta > 0 ? 'good' : 'muted' },
+          delta === 0 ? 'unverändert' : `${delta > 0 ? '+' : '−'}${fmt.one(Math.abs(delta))} kg im Zeitraum`)),
+      chart({ type: 'line', points, unit: 'kg', label: filters.exercise, width }),
+      h('p', { class: 'muted small' }, METRIC_TEXT[filters.metric])
+    ] : h('p', { class: 'muted' }, 'In diesem Zeitraum nicht trainiert.')));
+
+  const muscles = muscleSetsPerWeek(list, today());
+  const max = Math.max(...muscles.map(m => m.value));
+  body.push(h('section', { class: 'card' },
+    h('h2', {}, 'Sätze pro Muskelgruppe'),
+    h('p', { class: 'muted small' }, 'Durchschnitt pro Woche. Für Muskelaufbau gelten etwa 10 Sätze als guter Richtwert, Mitbelastung durch andere Übungen ist hier nicht eingerechnet.'),
+    h('dl', { class: 'hbars' }, muscles.map(m => [
+      h('dt', {}, m.muscle),
+      h('dd', {}, h('span', { class: 'hbar', style: `width:${(m.value / max) * 100}%` }), h('span', {}, fmt.one(m.value)))
+    ]))));
+
+  body.push(h('section', { class: 'card' },
+    h('h2', {}, 'Volumen pro Woche'),
+    chart({
+      type: 'bar', unit: 'kg', label: 'Volumen pro Woche', format: fmt.int, width,
+      points: weekly(list, today()).map(w => ({ date: w.date, value: w.volume })),
+      dateLabel: d => `ab ${fmt.date(d)}`
+    })));
+
+  const bw = bodyweightSeries(list);
+  body.push(h('section', { class: 'card' },
+    h('h2', {}, 'Körpergewicht'),
+    bw.length ? chart({ type: 'line', points: bw, unit: 'kg', label: 'Körpergewicht', width })
+      : h('p', { class: 'muted' }, 'Trage dein Gewicht beim Beenden eines Trainings ein, dann erscheint hier der Verlauf.')));
+
+  body.push(h('section', { class: 'card' },
+    h('h2', {}, 'Bestleistungen'),
+    h('p', { class: 'muted small' }, 'Über alle Trainings, unabhängig vom Zeitraum.'),
+    h('table', {},
+      h('thead', {}, h('tr', {}, h('th', {}, 'Übung'), h('th', { class: 'num' }, 'Bester Satz'), h('th', { class: 'num' }, 'Max. kg'))),
+      h('tbody', {}, records(state.sessions).map(r => h('tr', {},
+        h('td', {}, r.name, h('span', { class: 'muted small block' }, fmt.date(r.date))),
+        h('td', { class: 'num' }, `${fmt.kg(r.w)} × ${r.r}`),
+        h('td', { class: 'num' }, r.e1rm ? fmt.one(r.e1rm) : 'k. A.')))))));
+  page('Statistik', body);
+};
+
+// ---------- Plan ----------
+
+const planView = () => page('Plan', [
+  state.plan.days.map((d, i) => h('a', { class: 'card', href: `#/plan/${i}` },
+    h('div', { class: 'card-head' }, h('h2', {}, d.name), icon('next')),
+    h('p', { class: 'muted' }, d.exercises.map(e => e.name).join(', ') || 'Noch keine Übungen'))),
+  h('button', {
+    class: 'btn big', onclick: () => {
+      const plan = structuredClone(state.plan);
+      const taken = new Set(plan.days.map(d => key(d.name)));
+      let n = plan.days.length;
+      let name;
+      do { name = `Tag ${String.fromCharCode(65 + (n % 26))}${n >= 26 ? n : ''}`; n++; } while (taken.has(key(name)));
+      plan.days.push({ name, exercises: [] });
+      savePlan(plan);
+      go(`#/plan/${plan.days.length - 1}`);
+    }
+  }, icon('plus'), 'Trainingstag hinzufügen'),
+  h('p', { class: 'muted' }, 'Du kannst den Plan auch im Google Sheet im Blatt "Plan" ändern. Die App übernimmt ihn beim nächsten Abgleich.')
+]);
+
+const dayView = index => {
+  const day = state.plan.days[index];
+  if (!day) return go('#/plan');
+  const update = fn => {
+    const plan = structuredClone(state.plan);
+    fn(plan.days[index], plan);
+    savePlan(plan);
+    render();
+  };
+  const move = (i, by) => update(d => { d.exercises.splice(i + by, 0, ...d.exercises.splice(i, 1)); });
+  page(day.name, [
+    h('label', { for: 'day-name' }, 'Name des Trainingstags'),
+    h('input', {
+      type: 'text', id: 'day-name', value: day.name, autocomplete: 'off', onchange: ev => {
+        const name = ev.target.value.trim();
+        if (!name || state.plan.days.some((d, i) => i !== index && key(d.name) === key(name))) {
+          toast(name ? 'Diesen Namen gibt es schon.' : 'Der Name darf nicht leer sein.');
+          ev.target.value = day.name;
+          return;
+        }
+        update(d => { d.name = name; });
+      }
+    }),
+    h('ol', { class: 'plan-list' }, day.exercises.map((e, i) => h('li', { class: 'card' },
+      h('button', { class: 'plan-ex', onclick: () => exerciseForm(index, i, update) },
+        h('strong', {}, e.name),
+        h('span', { class: 'muted' }, `${e.sets} × ${fmt.reps(e)}, Pause ${fmt.clock(e.rest)}`)),
+      h('button', { class: 'icon-btn', 'aria-label': `${e.name} nach oben`, disabled: i === 0, onclick: () => move(i, -1) }, icon('up')),
+      h('button', { class: 'icon-btn', 'aria-label': `${e.name} nach unten`, disabled: i === day.exercises.length - 1, onclick: () => move(i, 1) }, icon('down'))))),
+    h('button', { class: 'btn big', onclick: () => exerciseForm(index, -1, update) }, icon('plus'), 'Übung hinzufügen'),
+    h('button', {
+      class: 'btn text danger', onclick: () => confirmSheet('Trainingstag löschen?', 'Bereits gespeicherte Trainings bleiben erhalten.', 'Löschen', () => {
+        const plan = structuredClone(state.plan);
+        plan.days.splice(index, 1);
+        savePlan(plan);
+        go('#/plan');
+      })
+    }, icon('trash'), 'Trainingstag löschen')
+  ], { back: '#/plan' });
+};
+
+const exerciseForm = (dayIndex, i, update) => {
+  const isNew = i < 0;
+  const e = isNew
+    ? { name: '', muscle: '', sets: 3, repMin: 8, repMax: 12, rest: 90, step: 2.5, hint: '' }
+    : state.plan.days[dayIndex].exercises[i];
+  sheet(isNew ? 'Übung hinzufügen' : 'Übung bearbeiten', close => {
+    const fields = {};
+    const field = (k, label, mode, list) => {
+      fields[k] = h('input', {
+        type: 'text', id: `f-${k}`, inputmode: mode, autocomplete: 'off', list,
+        value: mode ? fmt.kg(e[k]).replace(/\s/g, '') : e[k]
+      });
+      return h('div', {}, h('label', { for: `f-${k}` }, label), fields[k]);
+    };
+    const muscles = [...new Set(state.plan.days.flatMap(d => d.exercises.map(x => x.muscle)).filter(Boolean))];
+    return h('form', {
+      onsubmit: ev => {
+        ev.preventDefault();
+        const n = k => parseNum(fields[k].value);
+        const next = {
+          name: fields.name.value.trim(), muscle: fields.muscle.value.trim(), hint: fields.hint.value.trim(),
+          sets: Math.round(n('sets') || 0), repMin: Math.round(n('repMin') || 0), repMax: Math.round(n('repMax') || 0),
+          rest: n('rest'), step: n('step')
+        };
+        if (!next.name) return toast('Bitte einen Namen eintragen.');
+        if (next.sets < 1 || next.sets > 20) return toast('Sätze: bitte 1 bis 20.');
+        if (next.repMin < 1 || next.repMax < next.repMin) return toast('Wiederholungen: "von" darf nicht größer als "bis" sein.');
+        if (next.rest === null || next.step === null) return toast('Pause und Steigerung brauchen eine Zahl.');
+        next.rest = Math.round(next.rest);
+        close();
+        update(d => { if (isNew) d.exercises.push(next); else d.exercises[i] = next; });
+      }
+    },
+    field('name', 'Name'),
+    !isNew && h('p', { class: 'muted small' }, 'Mit einem neuen Namen beginnt auch eine neue Statistik.'),
+    field('muscle', 'Muskelgruppe', null, 'muscles'),
+    h('datalist', { id: 'muscles' }, muscles.map(m => h('option', { value: m }))),
+    h('div', { class: 'grid3' }, field('sets', 'Sätze', 'numeric'), field('repMin', 'Wdh. von', 'numeric'), field('repMax', 'Wdh. bis', 'numeric')),
+    h('div', { class: 'grid2' }, field('rest', 'Pause in Sekunden', 'numeric'), field('step', 'Steigerung in kg', 'decimal')),
+    field('hint', 'Hinweis'),
+    h('button', { class: 'btn primary big' }, 'Speichern'),
+    !isNew && h('button', {
+      type: 'button', class: 'btn text danger', onclick: () => { close(); update(d => { d.exercises.splice(i, 1); }); }
+    }, icon('trash'), 'Aus dem Plan entfernen'));
+  });
+};
+
+// ---------- Einstellungen ----------
+
+const encodeSetup = ({ url, token }) =>
+  btoa(JSON.stringify([url, token])).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const decodeSetup = text => JSON.parse(atob(text.replace(/-/g, '+').replace(/_/g, '/')));
+
+const statusBlock = () => h('div', { id: 'status' },
+  h('p', { class: 'sync-line' }, h('i', { class: syncClass() }), h('strong', {}, syncText())),
+  syncStatus.error && h('p', { class: 'hint' }, syncStatus.error),
+  state.lastSync && h('p', { class: 'muted' }, `Letzter Abgleich: ${new Date(state.lastSync).toLocaleString('de-AT', { dateStyle: 'medium', timeStyle: 'short' })}`));
+
+const settingsView = () => {
+  const url = h('input', { type: 'url', id: 'url', autocomplete: 'off', placeholder: 'https://script.google.com/…/exec', value: state.settings.url });
+  const token = h('input', { type: 'text', id: 'token', autocomplete: 'off', spellcheck: 'false', value: state.settings.token });
+  const submit = h('button', { class: 'btn primary big' }, isConnected() ? 'Verbindung ändern' : 'Verbinden');
+  const connected = isConnected();
+  const form = h('form', {
+    onsubmit: async ev => {
+      ev.preventDefault();
+      submit.disabled = true;
+      submit.textContent = 'Wird geprüft';
+      try {
+        await connect(url.value, token.value);
+        toast(syncStatus.error || 'Verbunden');
+      } catch (err) {
+        toast(err.message);
+        submit.disabled = false;
+        submit.textContent = 'Verbinden';
+        return;
+      }
+      if (location.hash === '#/einstellungen') settingsView();
+    }
+  },
+  h('label', { for: 'url' }, 'Adresse der Web-App'), url,
+  h('label', { for: 'token' }, 'Verbindungscode'), token, submit);
+
+  page('Einstellungen', [
+    h('section', { class: 'card' }, h('h2', {}, 'Google Sheet'), statusBlock(),
+      connected && h('div', { class: 'btn-row' },
+        h('button', { class: 'btn', onclick: () => sync() }, 'Jetzt abgleichen'),
+        h('button', { class: 'btn', onclick: showQr }, 'Handy verbinden')),
+      connected ? h('details', {}, h('summary', {}, 'Zugangsdaten'), form) : form),
+    h('section', { class: 'card' }, h('h2', {}, 'Pausentimer'),
+      h('label', { class: 'check' },
+        h('input', { type: 'checkbox', checked: state.settings.sound, onchange: ev => { state.settings.sound = ev.target.checked; save(); } }),
+        'Ton am Ende der Pause'),
+      h('p', { class: 'muted small' }, 'Die Vibration bleibt immer an. Der Bildschirm bleibt während des Trainings eingeschaltet.'))
+  ], { back: '#/' });
+};
+
+const showQr = () => sheet('Handy verbinden', () => {
+  const qr = window.qrcode(0, 'M');
+  qr.addData(`${location.origin}${location.pathname}#verbinden=${encodeSetup(state.settings)}`);
+  qr.make();
+  return [
+    h('p', {}, 'Scanne den Code mit der Kamera deines Handys und öffne den Link in Chrome.'),
+    h('img', { class: 'qr', src: qr.createDataURL(6, 24), alt: 'QR-Code mit den Zugangsdaten' }),
+    h('p', { class: 'muted small' }, 'Der Code enthält deine Zugangsdaten. Zeige ihn niemandem und verschicke ihn nicht.')
+  ];
+});
+
+const handleSetupLink = () => {
+  const match = location.hash.match(/^#verbinden=([\w-]+)$/);
+  if (!match) return false;
+  history.replaceState(null, '', `${location.pathname}#/einstellungen`);
+  let setup;
+  try { setup = decodeSetup(match[1]); } catch { toast('Der Link ist unvollständig.'); return false; }
+  // Rückfrage, damit ein fremder Link die Daten nicht unbemerkt in ein anderes Sheet leitet.
+  setTimeout(() => sheet('Mit Google Sheet verbinden?', close => [
+    h('p', {}, 'Dieses Gerät speichert deine Trainings dann im verknüpften Google Sheet. Bestätige nur, wenn du den Code selbst erzeugt hast.'),
+    h('button', {
+      class: 'btn primary big', onclick: async () => {
+        close();
+        try {
+          await connect(String(setup[0]), String(setup[1]));
+          toast(syncStatus.error || 'Verbunden');
+        } catch (err) { toast(err.message); }
+        render();
+      }
+    }, 'Verbinden')
+  ]));
+  return true;
+};
+
+// ---------- Navigation ----------
+
+const render = () => {
+  const [, name = '', param] = location.hash.split('/');
+  if (name === 'training') {
+    if (!state.active) { history.replaceState(null, '', '#/'); return homeView(); }
+    app.className = 'in-workout';
+    return workoutView(app, go);
+  }
+  if (name === 'verlauf') return param ? sessionView(decodeURIComponent(param)) : historyView();
+  if (name === 'statistik') return statsView();
+  if (name === 'plan') return param ? dayView(Number(param)) : planView();
+  if (name === 'einstellungen') return settingsView();
+  return homeView();
+};
+
+window.addEventListener('hashchange', () => {
+  handleSetupLink();
+  document.querySelectorAll('dialog').forEach(d => d.close());
+  render();
+  window.scrollTo(0, 0);
+});
+
+onSync(() => {
+  const dot = document.querySelector('.sync');
+  if (dot) dot.replaceChildren(h('i', { class: syncClass() }), h('span', {}, syncText()));
+  document.getElementById('status')?.replaceWith(statusBlock());
+  const busy = document.querySelector('dialog') || document.activeElement?.matches('input, textarea, select');
+  const name = location.hash.split('/')[1] || '';
+  if (!syncStatus.running && !busy && !['training', 'einstellungen'].includes(name)) {
+    const y = window.scrollY;
+    render();
+    window.scrollTo(0, y);
+  }
+});
+
+window.addEventListener('online', () => sync());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+let lastWidth = innerWidth;
+window.addEventListener('resize', () => {
+  if (innerWidth !== lastWidth && location.hash === '#/statistik') statsView();
+  lastWidth = innerWidth;
+});
+
+handleSetupLink();
+render();
+sync();
+navigator.storage?.persist?.();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

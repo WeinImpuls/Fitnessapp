@@ -1,0 +1,10 @@
+{
+  "name": "fitnessapp",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8080 -d docs",
+    "build": "node tools/update-sw.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
+}
