@@ -1,14 +1,15 @@
 // Einstieg: Navigation und alle Ansichten außerhalb des laufenden Trainings.
 import { h, icon, fmt, parseNum, toast, sheet, confirmSheet } from './dom.js';
-import { chart } from './chart.js';
-import { workoutView, tile } from './workout.js';
+import { chart, sparkline } from './chart.js';
+import { workoutView, tile, delta, setsText } from './workout.js';
 import {
   state, save, startWorkout, deleteSession, discardWorkout, touchSession, togglePausedWeek, savePlan, sync, connect,
   onSync, syncStatus, isConnected, pendingCount
 } from './store.js';
 import {
   dateStr, filterRange, sortSessions, nextDayIndex, sessionSets, sessionVolume, weekSpan, weekly, mondayOf, addDays, trainingsInWeek, weekStreak,
-  exerciseNames, exerciseSeries, muscleSetsPerWeek, bodyweightSeries, records, key
+  exerciseNames, exerciseHistory, exerciseTrend, markedSeries, compareSets, sessionsBefore, newRecords,
+  muscleSetsPerWeek, bodyweightSeries, records, key
 } from './stats.js';
 
 const app = document.getElementById('app');
@@ -207,40 +208,86 @@ const sessionView = id => {
   ], { back: '#/verlauf' });
 };
 
+// ---------- Abschluss ----------
+
+const doneView = id => {
+  const s = state.sessions.find(x => x.id === id);
+  if (!s) return go('#/');
+  const earlier = sessionsBefore(state.sessions, s);
+  const previous = earlier.filter(x => key(x.day) === key(s.day)).pop();
+  const best = newRecords(s, earlier);
+  const diff = (value, unit) => previous && delta(value, unit, 'gleich');
+  page('Abschluss', [
+    h('div', { class: 'done-head' }, h('span', { class: 'done-check' }, icon('check')),
+      h('h2', {}, `${s.day} geschafft`), h('p', { class: 'muted' }, 'Training gespeichert')),
+    h('div', { class: 'tiles' },
+      tile('Dauer', `${fmt.int(s.minutes || 0)} Min.`),
+      tile('Sätze', fmt.int(sessionSets(s)), diff(sessionSets(s) - (previous && sessionSets(previous)), '')),
+      tile('Volumen', `${fmt.int(sessionVolume(s))} kg`, diff(Math.round(sessionVolume(s) - (previous && sessionVolume(previous))), 'kg'))),
+    previous && h('p', { class: 'muted small' }, `Verglichen mit ${previous.day} am ${fmt.date(previous.date)}.`),
+    best.length > 0 && h('section', { class: 'card' },
+      h('h2', { class: 'good' }, best.length === 1 ? 'Neue Bestleistung' : `${best.length} neue Bestleistungen`),
+      h('ul', { class: 'result-list' }, best.map(b => h('li', {}, h('span', {}, b.name,
+        h('span', { class: 'muted small block' }, `Geschätzte Maximalkraft ${fmt.one(b.now)} kg`)),
+      delta(Math.round((b.now - b.before) * 10) / 10, 'kg'))))),
+    goalCard(),
+    h('section', { class: 'card' }, h('h2', {}, 'Deine Übungen'),
+      h('ul', { class: 'result-list' }, s.exercises.filter(e => e.sets.length).map(e => {
+        const last = exerciseHistory(earlier, e.name)[0];
+        const c = last && compareSets(e.sets, last.sets);
+        const { light } = markedSeries([...earlier, s], e.name).pop();
+        return h('li', {}, h('span', {}, e.name, h('span', { class: 'muted small block' }, setsText(e.sets))),
+          light ? h('span', { class: 'delta muted' }, 'bewusst leichter') : c ? delta(c.diff, c.unit) : h('span', { class: 'delta muted' }, 'erstes Mal'));
+      }))),
+    h('button', { class: 'btn primary big', onclick: () => go('#/') }, 'Fertig'),
+    h('a', { class: 'btn text', href: `#/verlauf/${encodeURIComponent(s.id)}` }, 'Training korrigieren')
+  ]);
+};
+
 // ---------- Statistik ----------
 
-const filters = { days: 90, exercise: '', metric: 'e1rm' };
+const filters = { days: 90, metric: 'e1rm' };
 const RANGES = [[30, '30 Tage'], [90, '3 Monate'], [365, '1 Jahr'], [0, 'Alles']];
 const METRICS = [['e1rm', 'Maximalkraft'], ['weight', 'Gewicht'], ['volume', 'Volumen']];
 const METRIC_TEXT = {
   e1rm: 'Geschätztes Gewicht, das du einmal schaffen würdest. Ab etwa 12 Wiederholungen wird die Schätzung ungenau.',
   weight: 'Höchstes Gewicht pro Training.',
-  volume: 'Gewicht mal Wiederholungen, alle Sätze eines Trainings zusammen.'
+  volume: 'Gewicht mal Wiederholungen, alle Sätze eines Trainings zusammen.',
+  reps: 'Meiste Wiederholungen in einem Satz.'
 };
 
 const segmented = (label, options, value, onchange) =>
   h('div', { class: 'segmented', role: 'group', 'aria-label': label }, options.map(([v, text]) =>
     h('button', { 'aria-pressed': String(v === value), onclick: () => onchange(v) }, text)));
 
+/** Ändert einen Filter und zeichnet die Ansicht an derselben Stelle neu. */
+const setFilter = (k, v) => {
+  const y = window.scrollY;
+  filters[k] = v;
+  render();
+  window.scrollTo(0, y);
+};
+const chartWidth = () => Math.max(240, Math.min(app.clientWidth || innerWidth, 640) - 64);
+const rangeFilter = () => segmented('Zeitraum', RANGES, filters.days, v => setFilter('days', v));
+const rangeStart = () => (filters.days ? addDays(today(), -filters.days) : '');
+
+const trendRow = t => {
+  const unit = t.metric === 'e1rm' ? 'kg' : 'Wdh.';
+  return h('li', {}, h('a', { class: 'trend', href: `#/statistik/${encodeURIComponent(t.name)}` },
+    h('span', { class: 'trend-name' }, t.name,
+      h('span', { class: 'muted small block' }, t.stalled ? 'Kein Fortschritt seit mehreren Trainings' : `zuletzt ${fmt.one(t.last)} ${unit}`)),
+    sparkline(t.points),
+    t.delta === null ? h('span', { class: 'delta muted' }, 'neu') : delta(t.delta, unit, 'gleich')));
+};
+
 const statsView = () => {
   if (!state.sessions.length) {
     return page('Statistik', empty('Noch nichts auszuwerten', 'Nach dem ersten Training siehst du hier Kraftverlauf, Volumen und Sätze pro Muskelgruppe.'));
   }
-  const set = (k, v) => {
-    const y = window.scrollY;
-    filters[k] = v;
-    statsView();
-    window.scrollTo(0, y);
-  };
-  const width = Math.max(240, Math.min(app.clientWidth || innerWidth, 640) - 64);
+  const width = chartWidth();
   const list = filterRange(state.sessions, filters.days, today());
-  const names = exerciseNames(state.sessions);
-  if (!names.some(n => key(n) === key(filters.exercise))) {
-    const planned = state.plan.days.flatMap(d => d.exercises).map(e => e.name);
-    filters.exercise = names.find(n => planned.slice(0, 1).some(p => key(p) === key(n))) || names[0] || '';
-  }
   const weeks = weekSpan(list, today());
-  const body = [segmented('Zeitraum', RANGES, filters.days, v => set('days', v))];
+  const body = [rangeFilter()];
 
   if (!list.length) {
     page('Statistik', [...body, empty('Kein Training in diesem Zeitraum', 'Wähle oben einen längeren Zeitraum.')]);
@@ -252,21 +299,15 @@ const statsView = () => {
     tile('Pro Woche', fmt.one(list.length / weeks)),
     tile('Bewegt', `${fmt.one(list.reduce((n, s) => n + sessionVolume(s), 0) / 1000)} t`)));
 
-  const series = exerciseSeries(list, filters.exercise);
-  const points = series.map(p => ({ date: p.date, value: p[filters.metric] }));
-  const delta = points.length > 1 ? points[points.length - 1].value - points[0].value : null;
+  // Reihenfolge wie im Plan, danach alle übrigen Übungen
+  const planned = state.plan.days.flatMap(d => d.exercises).map(e => key(e.name));
+  const rank = n => (planned.includes(key(n)) ? planned.indexOf(key(n)) : planned.length);
+  const trends = exerciseNames(state.sessions).sort((x, y) => rank(x) - rank(y))
+    .map(n => exerciseTrend(state.sessions, n, rangeStart())).filter(Boolean);
   body.push(h('section', { class: 'card' },
     h('h2', {}, 'Fortschritt pro Übung'),
-    h('select', { 'aria-label': 'Übung', onchange: ev => set('exercise', ev.target.value) },
-      names.map(n => h('option', { value: n, selected: key(n) === key(filters.exercise) }, n))),
-    segmented('Kennzahl', METRICS, filters.metric, v => set('metric', v)),
-    points.length ? [
-      h('p', { class: 'figure' }, h('strong', {}, `${fmt.one(points[points.length - 1].value)} kg`),
-        delta !== null && h('span', { class: delta > 0 ? 'good' : 'muted' },
-          delta === 0 ? 'unverändert' : `${delta > 0 ? '+' : '−'}${fmt.one(Math.abs(delta))} kg im Zeitraum`)),
-      chart({ type: 'line', points, unit: 'kg', label: filters.exercise, width }),
-      h('p', { class: 'muted small' }, METRIC_TEXT[filters.metric])
-    ] : h('p', { class: 'muted' }, 'In diesem Zeitraum nicht trainiert.')));
+    h('p', { class: 'muted small' }, 'Veränderung der geschätzten Maximalkraft im Zeitraum. Tippe für Details.'),
+    h('ul', { class: 'trends' }, trends.map(trendRow))));
 
   const muscles = muscleSetsPerWeek(list, today());
   const max = Math.max(...muscles.map(m => m.value));
@@ -292,9 +333,8 @@ const statsView = () => {
     bw.length ? chart({ type: 'line', points: bw, unit: 'kg', label: 'Körpergewicht', width })
       : h('p', { class: 'muted' }, 'Trage dein Gewicht beim Beenden eines Trainings ein, dann erscheint hier der Verlauf.')));
 
-  body.push(h('section', { class: 'card' },
-    h('h2', {}, 'Bestleistungen'),
-    h('p', { class: 'muted small' }, 'Über alle Trainings, unabhängig vom Zeitraum.'),
+  body.push(h('details', { class: 'card' },
+    h('summary', {}, 'Bestleistungen aller Übungen'),
     h('table', {},
       h('thead', {}, h('tr', {}, h('th', {}, 'Übung'), h('th', { class: 'num' }, 'Bester Satz'), h('th', { class: 'num' }, 'Max. kg'))),
       h('tbody', {}, records(state.sessions).map(r => h('tr', {},
@@ -302,6 +342,38 @@ const statsView = () => {
         h('td', { class: 'num' }, `${fmt.kg(r.w)} × ${r.r}`),
         h('td', { class: 'num' }, r.e1rm ? fmt.one(r.e1rm) : 'k. A.')))))));
   page('Statistik', body);
+};
+
+const exerciseView = name => {
+  const history = exerciseHistory(state.sessions, name);
+  if (!history.length) return go('#/statistik');
+  const series = markedSeries(state.sessions, name).filter(p => p.date > rangeStart());
+  // Ohne Zusatzgewicht gibt es keine Kilogramm auszuwerten, dann zählen die Wiederholungen.
+  const weighted = series.some(p => p.weight > 0);
+  const metric = weighted ? filters.metric : 'reps';
+  const unit = weighted ? 'kg' : 'Wdh.';
+  const points = series.map(p => ({ date: p.date, value: p[metric] }));
+  const full = series.filter(p => !p.light);
+  const change = full.length > 1 ? Math.round((full[full.length - 1][metric] - full[0][metric]) * 10) / 10 : null;
+  const best = records(state.sessions).find(r => key(r.name) === key(name));
+  page(history[0].name, [
+    rangeFilter(),
+    h('section', { class: 'card' },
+      weighted && segmented('Kennzahl', METRICS, filters.metric, v => setFilter('metric', v)),
+      points.length ? [
+        h('p', { class: 'figure' }, h('strong', {}, `${fmt.one(points[points.length - 1].value)} ${unit}`),
+          change !== null && delta(change, `${unit} im Zeitraum`, 'unverändert')),
+        chart({ type: 'line', points, unit, label: history[0].name, width: chartWidth() }),
+        h('p', { class: 'muted small' }, METRIC_TEXT[metric], series.some(p => p.light) && ' Bewusst leichtere Einheiten zählen bei der Veränderung nicht mit.')
+      ] : h('p', { class: 'muted' }, 'In diesem Zeitraum nicht trainiert.')),
+    best && h('div', { class: 'tiles two' },
+      tile('Bester Satz', best.w ? `${fmt.kg(best.w)} kg × ${best.r}` : `${best.r} Wdh.`),
+      tile('Erreicht am', fmt.date(best.date))),
+    h('section', { class: 'card' }, h('h2', {}, 'Letzte Trainings'),
+      h('ul', { class: 'weeks' }, history.slice(0, 10).map(x => h('li', {},
+        h('span', {}, h('span', { class: 'muted small block' }, fmt.date(x.date)), setsText(x.sets),
+          x.note && h('span', { class: 'muted small block' }, x.note))))))
+  ], { back: '#/statistik', status: false });
 };
 
 // ---------- Plan ----------
@@ -517,7 +589,8 @@ const render = () => {
     return workoutView(app, go);
   }
   if (name === 'verlauf') return param ? sessionView(decodeURIComponent(param)) : historyView();
-  if (name === 'statistik') return statsView();
+  if (name === 'statistik') return param ? exerciseView(decodeURIComponent(param)) : statsView();
+  if (name === 'fertig') return doneView(decodeURIComponent(param || ''));
   if (name === 'plan') return param ? dayView(Number(param)) : planView();
   if (name === 'einstellungen') return settingsView();
   return homeView();
@@ -547,7 +620,7 @@ window.addEventListener('online', () => sync());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
 let lastWidth = innerWidth;
 window.addEventListener('resize', () => {
-  if (innerWidth !== lastWidth && location.hash === '#/statistik') statsView();
+  if (innerWidth !== lastWidth && location.hash.startsWith('#/statistik')) render();
   lastWidth = innerWidth;
 });
 

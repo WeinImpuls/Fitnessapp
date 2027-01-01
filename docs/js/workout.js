@@ -210,20 +210,22 @@ const swap = () => {
   });
 };
 
-const setsText = sets => groupSets(sets).map(g => `${fmt.weight(g.w)} × ${g.reps.join('/')}`).join(', ');
+export const setsText = sets => groupSets(sets).map(g => `${fmt.weight(g.w)} × ${g.reps.join('/')}`).join(', ');
 
 const showHistory = e => sheet(e.name, () => h('ul', { class: 'weeks' },
   exerciseHistory(state.sessions, e.name).slice(0, 8).map(x => h('li', {},
     h('span', {}, h('span', { class: 'muted small block' }, fmt.date(x.date)), setsText(x.sets),
       x.note && h('span', { class: 'muted small block' }, x.note))))));
 
+/** Veränderung mit Vorzeichen, Rückschritte bewusst neutral statt rot. */
+export const delta = (diff, unit, same = 'wie zuletzt') =>
+  h('span', { class: diff > 0 ? 'delta good' : 'delta muted' },
+    diff ? `${diff > 0 ? '+' : '−'}${fmt.kg(Math.abs(diff))} ${unit}` : same);
+
 /** Vergleich eines erledigten Satzes mit demselben Satz vom letzten Mal. */
 const compare = (now, before) => {
   const kg = Math.round((now.w - before.w) * 100) / 100;
-  const diff = kg || now.r - before.r;
-  const unit = kg ? 'kg' : 'Wdh.';
-  return h('span', { class: diff > 0 ? 'delta good' : 'delta muted' },
-    diff ? `${diff > 0 ? '+' : '−'}${fmt.kg(Math.abs(diff))} ${unit}` : 'wie zuletzt');
+  return delta(kg || now.r - before.r, kg ? 'kg' : 'Wdh.');
 };
 
 /** Hinweis zur heutigen Vorgabe, bewusst nur eine Zeile. */
@@ -318,8 +320,8 @@ const finish = () => {
             return;
           }
           close();
-          leave(() => finishWorkout({ bodyweight, note: note.value.trim() }), '#/verlauf')();
-          toast('Training gespeichert');
+          const { id } = state.active;
+          leave(() => finishWorkout({ bodyweight, note: note.value.trim() }), `#/fertig/${id}`)();
         }
       }, 'Speichern'),
       h('button', {

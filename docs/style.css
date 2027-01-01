@@ -110,7 +110,7 @@ form > label { margin-bottom: -7px; }
 summary { cursor: pointer; color: var(--muted); padding: 11px 0; font-size: .9rem; }
 
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.tile { display: grid; gap: 2px; padding: 12px; border-radius: 12px; background: var(--surface); }
+.tile { align-content: start; display: grid; gap: 2px; padding: 12px; border-radius: 12px; background: var(--surface); }
 dialog .tile { background: var(--raised); }
 .tile-label { font-size: .82rem; color: var(--muted); }
 .tile-value { font-size: 1.15rem; font-weight: 650; }
@@ -159,7 +159,7 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 .last-time { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 6px 12px; border: 0; border-radius: 12px; background: var(--surface); text-align: left; }
 .last-time strong { flex: 1; }
 .last-time .icon { color: var(--muted); }
-.set .delta { font-size: .9rem; font-weight: 600; white-space: nowrap; }
+.delta { font-size: .9rem; font-weight: 600; white-space: nowrap; }
 .sets { display: grid; gap: 6px; margin-top: 4px; }
 .set { scroll-margin-top: 76px; width: 100%; min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 6px 14px 6px 8px; border: 2px solid transparent; border-radius: 12px; background: var(--surface); text-align: left; }
 .set.active { border-color: var(--accent); }
@@ -205,7 +205,24 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 .plan-list .card { display: flex; align-items: center; gap: 0; padding: 6px 6px 6px 16px; }
 .plan-ex { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 8px 0; border: 0; background: none; text-align: left; }
 
+/* Abschluss */
+.done-head { display: grid; justify-items: center; gap: 4px; padding: 10px 0 6px; text-align: center; }
+.done-head h2 { font-size: 1.5rem; }
+.done-check { display: grid; place-items: center; width: 64px; height: 64px; margin-bottom: 6px; border-radius: 50%; background: var(--good); color: var(--bg); }
+.done-check .icon { width: 36px; height: 36px; stroke-width: 3; }
+.result-list { display: grid; }
+.result-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.result-list li:last-child { border: 0; padding-bottom: 0; }
+.tiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
 /* Statistik */
+.trends { display: grid; margin: 0 -6px; }
+.trend { display: grid; grid-template-columns: minmax(0, 1fr) 72px 76px; align-items: center; gap: 10px; min-height: 58px; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+li:last-child > .trend { border: 0; }
+.trend .delta { text-align: right; }
+.spark path { fill: none; stroke: #848c90; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.spark circle { fill: var(--accent); }
+details.card > summary { padding: 4px 0; font-size: 1rem; color: var(--text); }
 .segmented { display: flex; gap: 3px; padding: 3px; border-radius: 12px; background: var(--surface); }
 .card .segmented { background: var(--bg); }
 .segmented button { flex: 1; min-height: 44px; padding: 4px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-size: .9rem; }

@@ -124,3 +124,18 @@ export const chart = o => {
         h('tbody', {}, [...points].reverse().map(p =>
           h('tr', {}, h('td', {}, dateLabel(p.date)), h('td', { class: 'num' }, format(p.value))))))));
 };
+
+/** Kleine Verlaufslinie ohne Achsen, der aktuelle Wert ist hervorgehoben. Die Zahlen stehen daneben. */
+export const sparkline = points => {
+  const [w, hgt, pad] = [72, 30, 5];
+  const values = points.map(p => p.value);
+  const times = points.map(p => parseDate(p.date).getTime());
+  const [lo, hi] = [Math.min(...values), Math.max(...values)];
+  const span = times[times.length - 1] - times[0];
+  const x = i => (span ? pad + (w - 2 * pad) * ((times[i] - times[0]) / span) : w - pad);
+  const y = v => (hi > lo ? pad + (hgt - 2 * pad) * (1 - (v - lo) / (hi - lo)) : hgt / 2);
+  const last = values.length - 1;
+  return h('svg', { viewBox: `0 0 ${w} ${hgt}`, width: w, height: hgt, class: 'spark', 'aria-hidden': 'true' },
+    last > 0 && h('path', { d: values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('') }),
+    h('circle', { cx: x(last), cy: y(values[last]), r: 4 }));
+};

@@ -96,6 +96,8 @@ const API = 'https://script.google.com/macros/s/TEST/exec';
   await shot('05-beenden');
   await page.getByRole('button', { name: 'Speichern' }).click();
   await page.getByText('Training gespeichert').waitFor();
+  await page.getByText('erstes Mal').waitFor();
+  await page.getByRole('link', { name: 'Verlauf', exact: true }).click();
   await shot('06-verlauf');
 
   // Verbinden, falscher Code zuerst
@@ -138,6 +140,11 @@ const API = 'https://script.google.com/macros/s/TEST/exec';
   await page.waitForTimeout(100);
   await shot('10-bestleistung');
   await page.getByRole('button', { name: 'Speichern' }).click();
+  await page.getByText('Neue Bestleistung').waitFor();
+  await page.getByText('1 von 2 Trainings').or(page.getByText('Wochenziel geschafft')).first().waitFor();
+  await shot('10b-zusammenfassung');
+  if (shots) await page.screenshot({ path: `${shots}/10c-ganz.png`, fullPage: true });
+  await page.getByRole('link', { name: 'Verlauf', exact: true }).click();
   await page.getByText('Noch nicht im Sheet').waitFor();
   assert.equal(sets(), before);
   online = true;
@@ -162,13 +169,21 @@ const API = 'https://script.google.com/macros/s/TEST/exec';
 
   // Statistik
   await page.goto(`${base}#/statistik`);
-  await page.locator('.chart').first().waitFor();
+  await page.locator('.trend').first().waitFor();
+  assert.match(await page.locator('.trend').first().textContent(), /^Kniebeuge.*\+[\d,]+ kg$/);
   await shot('12-statistik');
-  await page.locator('.chart').first().click({ position: { x: 150, y: 80 } });
-  await page.locator('.tip.show').waitFor();
-  assert.ok(await page.evaluate(() => [...document.querySelectorAll('.chart .tick')].every(t => t.getBBox().x >= 0)), 'Achsenbeschriftung abgeschnitten');
+  const ticksOk = () => page.evaluate(() => [...document.querySelectorAll('.chart .tick')].every(t => t.getBBox().x >= 0));
+  assert.ok(await ticksOk(), 'Achsenbeschriftung abgeschnitten');
   if (shots) await page.screenshot({ path: `${shots}/13-statistik-ganz.png`, fullPage: true });
+  await page.locator('.trend').nth(1).click();
+  await page.getByRole('heading', { name: 'Bankdrücken' }).waitFor();
+  await page.locator('.chart').click({ position: { x: 150, y: 80 } });
+  await page.locator('.tip.show').waitFor();
+  assert.ok(await ticksOk(), 'Achsenbeschriftung abgeschnitten');
+  await shot('13b-uebung');
   await page.getByRole('button', { name: 'Volumen' }).click();
+  await page.goBack();
+  await page.locator('.trend').first().waitFor();
   await page.getByRole('button', { name: '30 Tage' }).click();
 
   // Plan ändern in der App und im Sheet

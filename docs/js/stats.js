@@ -158,7 +158,7 @@ export const lighterSets = (sets, { step, repMin }) => {
  * Verlauf einer Übung mit der Markierung "light" für bewusst leichtere Einheiten.
  * Zwei leichtere Einheiten in Folge gelten als neues, niedrigeres Arbeitsgewicht.
  */
-const markedSeries = (sessions, name) => {
+export const markedSeries = (sessions, name) => {
   let ref = null;
   return exerciseSeries(sessions, name).map(p => {
     const light = Boolean(ref) && !ref.skipped && p.weight > 0 && p.weight <= LIGHT_LIMIT * ref.weight;
@@ -179,6 +179,38 @@ const stalledFor = (sessions, series) => {
     count = better || p.light || paused ? 0 : count + 1;
   });
   return count;
+};
+
+/**
+ * Kurzfassung für die Übersicht. Leichte Einheiten zählen nicht mit, sonst sähe
+ * Erholung wie ein Rückschritt aus. Ohne Zusatzgewicht zählen die Wiederholungen.
+ */
+export const exerciseTrend = (sessions, name, from = '') => {
+  const all = markedSeries(sessions, name);
+  const series = all.filter(p => p.date > from && !p.light);
+  if (!series.length) return null;
+  const metric = series[series.length - 1].e1rm > 0 ? 'e1rm' : 'reps';
+  const points = series.filter(p => p[metric] > 0).map(p => ({ date: p.date, value: p[metric] }));
+  const last = points[points.length - 1].value;
+  return {
+    name, metric, points, last,
+    delta: points.length > 1 ? Math.round((last - points[0].value) * 10) / 10 : null,
+    stalled: stalledFor(sessions, all) >= STALL_SESSIONS
+  };
+};
+
+/** Vergleich zweier Einheiten derselben Übung: zuerst das höchste Gewicht, dann alle Wiederholungen. */
+export const compareSets = (now, before) => {
+  const top = sets => Math.max(...sets.map(s => s.w));
+  const reps = sets => sets.reduce((n, s) => n + s.r, 0);
+  const kg = Math.round((top(now) - top(before)) * 100) / 100;
+  return kg ? { diff: kg, unit: 'kg' } : { diff: reps(now) - reps(before), unit: 'Wdh.' };
+};
+
+/** Alle Einheiten vor der angegebenen. */
+export const sessionsBefore = (sessions, session) => {
+  const sorted = sortSessions(sessions);
+  return sorted.slice(0, sorted.findIndex(s => s.id === session.id));
 };
 
 /**

@@ -159,3 +159,23 @@ test('letzte Trainings einer Übung, neuestes zuerst, Sätze zusammengefasst', (
   assert.equal(s.lastExercise(list, 'Dips'), null);
   assert.deepEqual(s.groupSets(s.lastExercise(list, 'Latzug').sets), [{ w: 60, reps: [8, 7] }, { w: 55, reps: [9] }]);
 });
+
+test('Übersicht ignoriert leichte Einheiten und beachtet den Zeitraum', () => {
+  const list = hist(['2027-02-01', 90], ['2027-02-08', 100], ['2027-02-15', 90]);
+  const t = s.exerciseTrend(list, 'Kniebeuge');
+  assert.deepEqual([t.points.length, t.delta, t.metric, t.stalled], [2, 12.3, 'e1rm', false]);
+  assert.equal(s.exerciseTrend(list, 'Kniebeuge', '2027-02-05').delta, null);
+  assert.equal(s.exerciseTrend(list, 'Kniebeuge', '2027-03-01'), null);
+  assert.equal(s.exerciseTrend(hist(...weekly4), 'Kniebeuge').stalled, true);
+  const body = s.exerciseTrend(hist(['2027-02-01', 0, 8], ['2027-02-08', 0, 10]), 'Kniebeuge');
+  assert.deepEqual([body.metric, body.delta, body.last], ['reps', 2, 10]);
+});
+
+test('Vergleich zweier Einheiten und frühere Einheiten', () => {
+  const sets = (...l) => l.map(([w, r]) => ({ w, r }));
+  assert.deepEqual(s.compareSets(sets([102.5, 6]), sets([100, 8])), { diff: 2.5, unit: 'kg' });
+  assert.deepEqual(s.compareSets(sets([100, 8], [100, 8]), sets([100, 8], [100, 6])), { diff: 2, unit: 'Wdh.' });
+  const list = hist(['2027-02-08', 100], ['2027-02-01', 90]);
+  assert.deepEqual(s.sessionsBefore(list, list[0]).map(x => x.date), ['2027-02-01']);
+  assert.deepEqual(s.sessionsBefore(list, list[1]), []);
+});

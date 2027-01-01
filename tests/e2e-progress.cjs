@@ -43,6 +43,13 @@ const session = (ago, w, r = 7) => ({
     await shot(p, '31-leichter');
     await p.getByRole('button', { name: 'Beenden', exact: true }).click();
     await p.getByRole('button', { name: 'Speichern' }).click();
+    await p.getByText('bewusst leichter').waitFor();
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await shot(p, '41-abschluss');
+    await p.getByRole('link', { name: 'Statistik', exact: true }).click();
+    await p.locator('.trend').first().waitFor();
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await shot(p, '42-statistik');
     await p.getByRole('link', { name: 'Training', exact: true }).click();
     await startDay(p, 'Tag A');
     await p.getByText('zurück zu deinem Arbeitsgewicht').waitFor();
