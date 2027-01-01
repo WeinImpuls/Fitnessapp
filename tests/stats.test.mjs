@@ -21,12 +21,6 @@ test('Gewicht steigt nur, wenn alle geplanten Sätze oben angekommen sind', () =
   assert.equal(s.suggest(bench, last([[80, 8], [80, 8]])).kind, 'hold');
 });
 
-test('Gewichtstasten springen im 5er Raster', () => {
-  assert.deepEqual([[80, 1], [80, -1], [82.5, 1], [82.5, -1], [0, 1], [0, -1], [2.5, -1]].map(([v, d]) => s.stepValue(v, 5, d)),
-    [85, 75, 85, 80, 5, 0, 0]);
-  assert.equal(s.stepValue(7, 1, 1), 8);
-});
-
 test('nächster Trainingstag wechselt ab und ignoriert unbekannte Tage', () => {
   assert.equal(s.nextDayIndex(defaultPlan, []), 0);
   const a = sess('2027-01-04', 'Tag A', 'x', [[1, 1]]);

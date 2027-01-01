@@ -63,10 +63,6 @@ export const suggest = (planEx, last) => {
   return { kind: up ? 'up' : 'hold', sets };
 };
 
-/** Nächster Wert im Raster, krumme Werte rasten ein: 82,5 wird mit 5er Schritten zu 85 oder 80. */
-export const stepValue = (value, step, dir) =>
-  Math.max(0, (dir > 0 ? Math.floor(value / step) + 1 : Math.ceil(value / step) - 1) * step);
-
 export const nextDayIndex = (plan, sessions) => {
   const sorted = sortSessions(sessions);
   for (let i = sorted.length - 1; i >= 0; i--) {

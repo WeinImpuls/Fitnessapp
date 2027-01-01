@@ -1,9 +1,9 @@
 // Ansicht während des Trainings: eine Übung pro Bildschirm, große Tasten im Daumenbereich.
 import { h, icon, fmt, parseNum, toast, sheet, confirmSheet } from './dom.js';
 import { state, save, addActiveExercise, buildSession, finishWorkout, discardWorkout, resetWorkout } from './store.js';
-import { lastExercise, newRecords, stepValue, sessionSets, sessionVolume, bodyweightSeries } from './stats.js';
+import { lastExercise, newRecords, sessionSets, sessionVolume, bodyweightSeries } from './stats.js';
 
-const WEIGHT_STEP = 5; // kg pro Tipp auf Plus oder Minus
+const WEIGHT_STEP = 5; // kg, dazu kommt die Steigerung der Übung als kleiner Schritt
 
 let root;
 let go;
@@ -248,7 +248,15 @@ export const tile = (label, value, sub) =>
 
 // ---------- Darstellung ----------
 
-const stepper = (set, field, label, step, mode) => {
+const setText = s => (s.w === null ? 'Gewicht offen' : `${fmt.weight(s.w)} × ${s.r || 0}`);
+const setChanged = set => {
+  root.querySelector('.set.active .set-val').textContent = setText(set);
+  save();
+};
+
+const weightSteps = e => (e.step > 0 && e.step !== WEIGHT_STEP ? [WEIGHT_STEP, e.step].sort((a, b) => b - a) : [WEIGHT_STEP]);
+
+const stepper = (set, field, label, steps, mode) => {
   const input = h('input', {
     type: 'text', inputmode: mode, 'data-field': field, 'aria-label': label, autocomplete: 'off', placeholder: '?',
     value: set[field] === null ? '' : fmt.kg(set[field]),
@@ -257,21 +265,22 @@ const stepper = (set, field, label, step, mode) => {
     oninput: ev => {
       const v = parseNum(ev.target.value);
       set[field] = v === null ? null : field === 'r' ? Math.round(v) : v;
-      save();
+      setChanged(set);
     },
     onblur: ev => { ev.target.value = set[field] === null ? '' : fmt.kg(set[field]); }
   });
-  const bump = dir => () => {
-    const v = stepValue(set[field] || 0, step, dir);
-    set[field] = v;
-    input.value = fmt.kg(v);
-    save();
-  };
-  return h('div', { class: 'stepper' },
+  const button = delta => h('button', {
+    class: 'step-btn', 'aria-label': `${label} ${delta > 0 ? 'plus' : 'minus'} ${fmt.kg(Math.abs(delta))}`,
+    onclick: () => {
+      set[field] = Math.max(0, Math.round(((set[field] || 0) + delta) * 100) / 100);
+      input.value = fmt.kg(set[field]);
+      setChanged(set);
+    }
+  }, steps.length > 1 ? `${delta > 0 ? '+' : '−'}${fmt.kg(Math.abs(delta))}` : icon(delta > 0 ? 'plus' : 'minus'));
+  // Große Schritte außen, kleine innen neben der Zahl.
+  return h('div', { class: `stepper ${steps.length > 1 ? 'two' : ''}` },
     h('span', { class: 'stepper-label' }, label),
-    h('button', { class: 'step-btn', 'aria-label': `${label} verringern`, onclick: bump(-1) }, icon('minus')),
-    input,
-    h('button', { class: 'step-btn', 'aria-label': `${label} erhöhen`, onclick: bump(1) }, icon('plus')));
+    steps.map(v => button(-v)), input, [...steps].reverse().map(v => button(v)));
 };
 
 const draw = () => {
@@ -295,14 +304,14 @@ const draw = () => {
       onclick: () => { selected = i; draw(); }
     },
     h('span', { class: 'set-no' }, s.done ? icon('check') : `${i + 1}`),
-    h('span', { class: 'set-val' }, s.w === null ? 'Gewicht offen' : `${fmt.weight(s.w)} × ${s.r || 0}`),
+    h('span', { class: 'set-val' }, setText(s)),
     last?.sets[i] && h('span', { class: 'muted' }, `zuletzt ${fmt.kg(last.sets[i].w)} × ${last.sets[i].r}`)))));
 
   const panel = at >= 0
     ? h('div', { class: 'panel' },
       h('div', { class: 'panel-title' }, `Satz ${at + 1} von ${e.sets.length}`),
-      stepper(e.sets[at], 'w', 'Gewicht (kg)', WEIGHT_STEP, 'decimal'),
-      stepper(e.sets[at], 'r', 'Wiederholungen', 1, 'numeric'),
+      stepper(e.sets[at], 'w', 'Gewicht (kg)', weightSteps(e), 'decimal'),
+      stepper(e.sets[at], 'r', 'Wiederholungen', [1], 'numeric'),
       e.sets[at].done
         ? h('div', { class: 'btn-row' },
           h('button', { class: 'btn', onclick: () => change(() => { e.sets[at].done = false; }) }, 'Wieder öffnen'),

@@ -60,12 +60,12 @@ const API = 'https://script.google.com/macros/s/TEST/exec';
   await page.getByText('Bitte zuerst das Gewicht eintragen').waitFor();
   await page.getByLabel('Gewicht (kg)', { exact: true }).fill('82,5');
   const weight = page.getByLabel('Gewicht (kg)', { exact: true });
-  await page.getByRole('button', { name: 'Gewicht (kg) erhöhen' }).click();
-  assert.equal(await weight.inputValue(), '85');
-  await page.getByRole('button', { name: 'Gewicht (kg) verringern' }).click();
-  assert.equal(await weight.inputValue(), '80');
-  await weight.fill('82,5');
-  await page.getByRole('button', { name: 'Wiederholungen erhöhen' }).click();
+  for (const [button, value] of [['plus 5', '87,5'], ['plus 2,5', '90'], ['minus 5', '85'], ['minus 2,5', '82,5']]) {
+    await page.getByRole('button', { name: `Gewicht (kg) ${button}`, exact: true }).click();
+    assert.equal(await weight.inputValue(), value);
+    assert.ok((await page.locator('.set.active').textContent()).includes(`${value} kg`));
+  }
+  await page.getByRole('button', { name: 'Wiederholungen plus 1' }).click();
   await shot('02-erster-satz');
   await page.getByRole('button', { name: 'Satz geschafft' }).click();
   await page.locator('.rest-time').waitFor();
@@ -127,7 +127,7 @@ const API = 'https://script.google.com/macros/s/TEST/exec';
   await page.getByRole('button', { name: 'Tag B starten' }).click();
   await page.getByText(/Heute 2,5 kg mehr/).waitFor();
   await shot('09-steigerung');
-  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Wiederholungen erhöhen' }).click();
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Wiederholungen plus 1' }).click();
   await page.getByRole('button', { name: 'Satz geschafft' }).click();
   await page.getByRole('button', { name: 'Beenden' }).click();
   await page.getByText('Neue Bestleistung').waitFor();
@@ -200,6 +200,9 @@ const API = 'https://script.google.com/macros/s/TEST/exec';
   assert.ok(await p2.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.ok(await p2.evaluate(() =>
     document.querySelector('.set.active').getBoundingClientRect().bottom <= document.querySelector('.dock').getBoundingClientRect().top), 'Aktiver Satz ist verdeckt');
+  await p2.getByLabel('Gewicht (kg)', { exact: true }).fill('182,5');
+  assert.ok(await p2.evaluate(() => { const i = document.querySelector('[data-field=w]'); return i.scrollWidth <= i.clientWidth; }), 'Gewicht ist abgeschnitten');
+  await p2.waitForTimeout(3600);
   if (shots) await p2.screenshot({ path: `${shots}/16-schmal.png` });
 
   // Tag zurücksetzen, im Training und auf der Startseite

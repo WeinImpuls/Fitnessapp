@@ -135,7 +135,9 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 .panel-title { font-weight: 600; text-align: center; }
 .stepper { display: grid; grid-template-columns: 64px minmax(0, 1fr) 64px; gap: 8px; }
 .stepper-label { grid-column: 1 / -1; font-size: .85rem; color: var(--muted); text-align: center; margin-bottom: -6px; }
-.step-btn { display: grid; place-items: center; height: 58px; border: 0; border-radius: 14px; background: var(--raised); }
+.stepper.two { grid-template-columns: 52px 52px minmax(0, 1fr) 52px 52px; gap: 6px; }
+.stepper.two input[type=text] { font-size: 1.85rem; }
+.step-btn { padding: 0; font-weight: 650; display: grid; place-items: center; height: 58px; border: 0; border-radius: 14px; background: var(--raised); }
 .stepper input[type=text] { height: 58px; padding: 0; border: 0; background: none; text-align: center; font-size: 2.1rem; font-weight: 700; }
 .rest { position: relative; display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--raised); isolation: isolate; }
 .rest .btn { background: var(--surface); }
