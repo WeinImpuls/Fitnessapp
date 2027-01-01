@@ -66,6 +66,17 @@ export const startWorkout = dayIndex => {
   save();
 };
 
+/** Setzt das laufende Training auf den Anfang zurück, als wäre der Tag gerade erst gestartet worden. */
+export const resetWorkout = () => {
+  const index = state.plan.days.findIndex(d => d.name === state.active.day);
+  if (index >= 0 && state.plan.days[index].exercises.length) return startWorkout(index);
+  // Der Tag wurde inzwischen aus dem Plan entfernt: Übungen behalten, Häkchen und Notizen löschen.
+  const a = state.active;
+  a.exercises.forEach(e => { e.note = ''; e.sets.forEach(s => { s.done = false; }); });
+  Object.assign(a, { startedAt: Date.now(), lastDoneAt: null, current: 0, restEnd: null });
+  save();
+};
+
 export const addActiveExercise = name => {
   const known = state.plan.days.flatMap(d => d.exercises).find(e => e.name === name);
   state.active.exercises.push(activeExercise(known || {

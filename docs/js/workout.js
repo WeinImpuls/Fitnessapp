@@ -1,7 +1,9 @@
 // Ansicht während des Trainings: eine Übung pro Bildschirm, große Tasten im Daumenbereich.
 import { h, icon, fmt, parseNum, toast, sheet, confirmSheet } from './dom.js';
-import { state, save, addActiveExercise, buildSession, finishWorkout, discardWorkout } from './store.js';
-import { lastExercise, newRecords, sessionSets, sessionVolume, bodyweightSeries } from './stats.js';
+import { state, save, addActiveExercise, buildSession, finishWorkout, discardWorkout, resetWorkout } from './store.js';
+import { lastExercise, newRecords, stepValue, sessionSets, sessionVolume, bodyweightSeries } from './stats.js';
+
+const WEIGHT_STEP = 5; // kg pro Tipp auf Plus oder Minus
 
 let root;
 let go;
@@ -148,8 +150,19 @@ const overview = () => sheet('Übungen', close => [
       class: `pick ${isDone(e) ? 'done' : ''} ${i === state.active.current ? 'current' : ''}`,
       onclick: () => { close(); jump(i); }
     }, h('span', {}, e.name), h('span', { class: 'muted' }, `${e.sets.filter(s => s.done).length} von ${e.sets.length}`))))),
-  h('button', { class: 'btn', onclick: () => { close(); addExercise(); } }, icon('plus'), 'Übung hinzufügen')
+  h('button', { class: 'btn', onclick: () => { close(); addExercise(); } }, icon('plus'), 'Übung hinzufügen'),
+  h('button', { class: 'btn text danger', onclick: () => { close(); confirmReset(); } }, icon('reset'), 'Tag zurücksetzen')
 ]);
+
+const confirmReset = () => confirmSheet('Tag zurücksetzen?',
+  'Alle heute abgehakten Sätze und Notizen werden gelöscht, das Training beginnt von vorne.', 'Zurücksetzen', () => {
+    stopRest();
+    resetWorkout();
+    selected = null;
+    noteOpen = false;
+    draw();
+    window.scrollTo(0, 0);
+  });
 
 const addExercise = () => sheet('Übung hinzufügen', close => {
   const input = h('input', { type: 'text', id: 'new-ex', list: 'known-ex', autocomplete: 'off', placeholder: 'z. B. Klimmzüge' });
@@ -235,7 +248,7 @@ export const tile = (label, value, sub) =>
 
 // ---------- Darstellung ----------
 
-const stepper = (e, set, field, label, step, mode) => {
+const stepper = (set, field, label, step, mode) => {
   const input = h('input', {
     type: 'text', inputmode: mode, 'data-field': field, 'aria-label': label, autocomplete: 'off', placeholder: '?',
     value: set[field] === null ? '' : fmt.kg(set[field]),
@@ -249,7 +262,7 @@ const stepper = (e, set, field, label, step, mode) => {
     onblur: ev => { ev.target.value = set[field] === null ? '' : fmt.kg(set[field]); }
   });
   const bump = dir => () => {
-    const v = Math.max(0, Math.round(((set[field] || 0) + dir * step) * 100) / 100);
+    const v = stepValue(set[field] || 0, step, dir);
     set[field] = v;
     input.value = fmt.kg(v);
     save();
@@ -288,8 +301,8 @@ const draw = () => {
   const panel = at >= 0
     ? h('div', { class: 'panel' },
       h('div', { class: 'panel-title' }, `Satz ${at + 1} von ${e.sets.length}`),
-      stepper(e, e.sets[at], 'w', 'Gewicht (kg)', e.step || 2.5, 'decimal'),
-      stepper(e, e.sets[at], 'r', 'Wiederholungen', 1, 'numeric'),
+      stepper(e.sets[at], 'w', 'Gewicht (kg)', WEIGHT_STEP, 'decimal'),
+      stepper(e.sets[at], 'r', 'Wiederholungen', 1, 'numeric'),
       e.sets[at].done
         ? h('div', { class: 'btn-row' },
           h('button', { class: 'btn', onclick: () => change(() => { e.sets[at].done = false; }) }, 'Wieder öffnen'),

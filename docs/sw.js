@@ -1,5 +1,5 @@
 // VERSION wird von "npm run build" aus dem Inhalt der Dateien berechnet.
-const VERSION = '91882a63b0';
+const VERSION = 'e2aa1db959';
 const CACHE = `fitness-${VERSION}`;
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest',

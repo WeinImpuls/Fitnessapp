@@ -3,7 +3,7 @@ import { h, icon, fmt, parseNum, toast, sheet, confirmSheet } from './dom.js';
 import { chart } from './chart.js';
 import { workoutView, tile } from './workout.js';
 import {
-  state, save, startWorkout, deleteSession, touchSession, savePlan, sync, connect,
+  state, save, startWorkout, deleteSession, discardWorkout, touchSession, savePlan, sync, connect,
   onSync, syncStatus, isConnected, pendingCount
 } from './store.js';
 import {
@@ -58,7 +58,12 @@ const homeView = () => {
     a && h('section', { class: 'card resume' },
       h('h2', {}, `${a.day} läuft`),
       h('p', { class: 'muted' }, `${fmt.int(a.exercises.flatMap(e => e.sets).filter(s => s.done).length)} von ${fmt.int(a.exercises.flatMap(e => e.sets).length)} Sätzen erledigt`),
-      h('button', { class: 'btn primary big', onclick: () => go('#/training') }, 'Training fortsetzen')),
+      h('button', { class: 'btn primary big', onclick: () => go('#/training') }, 'Training fortsetzen'),
+      h('button', {
+        class: 'btn text danger', onclick: () => confirmSheet('Tag zurücksetzen?',
+          'Alle abgehakten Sätze und Notizen dieses Trainings werden gelöscht. Bereits gespeicherte Trainings bleiben erhalten.', 'Zurücksetzen',
+          () => { discardWorkout(); render(); })
+      }, icon('reset'), 'Tag zurücksetzen')),
     !isConnected() && state.sessions.length > 0 && h('a', { class: 'hint', href: '#/einstellungen' },
       'Deine Trainings liegen nur auf diesem Gerät. Tippe hier, um dein Google Sheet zu verbinden.'),
     days.map((d, i) => {
@@ -172,7 +177,7 @@ const statsView = () => {
     statsView();
     window.scrollTo(0, y);
   };
-  const width = Math.min(app.clientWidth || innerWidth, 640) - 64;
+  const width = Math.max(240, Math.min(app.clientWidth || innerWidth, 640) - 64);
   const list = filterRange(state.sessions, filters.days, today());
   const names = exerciseNames(state.sessions);
   if (!names.some(n => key(n) === key(filters.exercise))) {

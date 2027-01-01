@@ -59,6 +59,12 @@ const API = 'https://script.google.com/macros/s/TEST/exec';
   await page.getByRole('button', { name: 'Satz geschafft' }).click();
   await page.getByText('Bitte zuerst das Gewicht eintragen').waitFor();
   await page.getByLabel('Gewicht (kg)', { exact: true }).fill('82,5');
+  const weight = page.getByLabel('Gewicht (kg)', { exact: true });
+  await page.getByRole('button', { name: 'Gewicht (kg) erhöhen' }).click();
+  assert.equal(await weight.inputValue(), '85');
+  await page.getByRole('button', { name: 'Gewicht (kg) verringern' }).click();
+  assert.equal(await weight.inputValue(), '80');
+  await weight.fill('82,5');
   await page.getByRole('button', { name: 'Wiederholungen erhöhen' }).click();
   await shot('02-erster-satz');
   await page.getByRole('button', { name: 'Satz geschafft' }).click();
@@ -195,6 +201,23 @@ const API = 'https://script.google.com/macros/s/TEST/exec';
   assert.ok(await p2.evaluate(() =>
     document.querySelector('.set.active').getBoundingClientRect().bottom <= document.querySelector('.dock').getBoundingClientRect().top), 'Aktiver Satz ist verdeckt');
   if (shots) await p2.screenshot({ path: `${shots}/16-schmal.png` });
+
+  // Tag zurücksetzen, im Training und auf der Startseite
+  const saved = sets();
+  await p2.getByRole('button', { name: /Übung 1 von/ }).click();
+  await p2.waitForTimeout(200);
+  if (shots) await p2.screenshot({ path: `${shots}/17-zuruecksetzen.png` });
+  await p2.getByRole('button', { name: 'Tag zurücksetzen' }).click();
+  await p2.getByRole('button', { name: 'Zurücksetzen', exact: true }).click();
+  await p2.waitForFunction(() => !document.querySelector('.set.done, .rest'));
+  await p2.getByRole('button', { name: 'Satz geschafft' }).click();
+  await p2.getByRole('button', { name: 'Zur Startseite' }).click();
+  await p2.getByText('Tag A läuft').waitFor();
+  if (shots) await p2.screenshot({ path: `${shots}/18-start-laufend.png` });
+  await p2.getByRole('button', { name: 'Tag zurücksetzen' }).click();
+  await p2.getByRole('button', { name: 'Zurücksetzen', exact: true }).click();
+  await p2.getByRole('button', { name: 'Tag A starten' }).waitFor();
+  assert.equal(sets(), saved);
 
   assert.deepEqual(errors, []);
   await browser.close();
