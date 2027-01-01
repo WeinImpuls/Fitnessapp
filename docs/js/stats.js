@@ -33,13 +33,25 @@ export const sortSessions = list =>
 export const filterRange = (sessions, days, today) =>
   days ? sessions.filter(s => s.date > addDays(today, -days)) : sessions;
 
-export const lastExercise = (sessions, name) => {
+/** Frühere Trainings einer Übung, neuestes zuerst. */
+export const exerciseHistory = (sessions, name) => {
   const k = key(name);
-  for (const s of sortSessions(sessions).reverse()) {
+  return sortSessions(sessions).reverse().flatMap(s => {
     const e = s.exercises.find(x => key(x.name) === k && x.sets.length);
-    if (e) return { ...e, date: s.date };
+    return e ? [{ ...e, date: s.date }] : [];
+  });
+};
+export const lastExercise = (sessions, name) => exerciseHistory(sessions, name)[0] ?? null;
+
+/** Fasst aufeinanderfolgende Sätze mit gleichem Gewicht zusammen. */
+export const groupSets = sets => {
+  const out = [];
+  for (const { w, r } of sets) {
+    const prev = out[out.length - 1];
+    if (prev && prev.w === w) prev.reps.push(r);
+    else out.push({ w, reps: [r] });
   }
-  return null;
+  return out;
 };
 
 /**

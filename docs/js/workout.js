@@ -1,7 +1,7 @@
 // Ansicht während des Trainings: eine Übung pro Bildschirm, große Tasten im Daumenbereich.
 import { h, icon, fmt, parseNum, toast, sheet, confirmSheet } from './dom.js';
 import { state, save, addActiveExercise, buildSession, finishWorkout, discardWorkout, resetWorkout, swapOptions, swapExercise, toggleLight } from './store.js';
-import { lastExercise, key, newRecords, warmupSets, sessionSets, sessionVolume, bodyweightSeries } from './stats.js';
+import { lastExercise, exerciseHistory, groupSets, key, newRecords, warmupSets, sessionSets, sessionVolume, bodyweightSeries } from './stats.js';
 
 const WEIGHT_STEP = 5; // kg, dazu kommt die Steigerung der Übung als kleiner Schritt
 const WARMUP_REST = 60; // Sekunden
@@ -202,6 +202,22 @@ const swap = () => {
   });
 };
 
+const setsText = sets => groupSets(sets).map(g => `${fmt.weight(g.w)} × ${g.reps.join('/')}`).join(', ');
+
+const showHistory = e => sheet(e.name, () => h('ul', { class: 'weeks' },
+  exerciseHistory(state.sessions, e.name).slice(0, 8).map(x => h('li', {},
+    h('span', {}, h('span', { class: 'muted small block' }, fmt.date(x.date)), setsText(x.sets),
+      x.note && h('span', { class: 'muted small block' }, x.note))))));
+
+/** Vergleich eines erledigten Satzes mit demselben Satz vom letzten Mal. */
+const compare = (now, before) => {
+  const kg = Math.round((now.w - before.w) * 100) / 100;
+  const diff = kg || now.r - before.r;
+  const unit = kg ? 'kg' : 'Wdh.';
+  return h('span', { class: diff > 0 ? 'delta good' : 'delta muted' },
+    diff ? `${diff > 0 ? '+' : '−'}${fmt.kg(Math.abs(diff))} ${unit}` : 'wie zuletzt');
+};
+
 /** Hinweis zur heutigen Vorgabe. */
 const advice = e => {
   const started = e.sets.some(s => s.done);
@@ -380,7 +396,8 @@ const draw = () => {
     },
     h('span', { class: 'set-no' }, s.done ? icon('check') : `${i + 1}`),
     h('span', { class: 'set-val' }, setText(s)),
-    last?.sets[i] && h('span', { class: 'muted' }, `zuletzt ${fmt.kg(last.sets[i].w)} × ${last.sets[i].r}`)))));
+    last?.sets[i] && (s.done ? compare(s, last.sets[i])
+      : h('span', { class: 'muted' }, `zuletzt ${fmt.kg(last.sets[i].w)} × ${last.sets[i].r}`))))));
 
   const panel = at >= 0
     ? h('div', { class: 'panel' },
@@ -419,7 +436,12 @@ const draw = () => {
         !isDone(e) && h('button', { class: 'btn small', onclick: swap }, icon('swap'), 'Tauschen')),
       e.planned && h('p', { class: 'muted' }, `Ersatz für ${e.planned}`),
       h('p', { class: 'goal' }, goal),
-      e.hint && h('p', { class: 'muted' }, e.hint),
+      last && h('button', { class: 'last-time', onclick: () => showHistory(e) },
+        h('span', {}, h('span', { class: 'muted small block' }, `Letztes Mal am ${fmt.date(last.date)}`),
+          h('strong', {}, setsText(last.sets))),
+        icon('history')),
+      // Der Aufwärmhinweis aus dem Plan ist überflüssig, sobald die App die Sätze selbst berechnet.
+      e.hint && !(/aufwärms/i.test(e.hint) && e.sets[0]?.w > 0) && h('p', { class: 'muted' }, e.hint),
       last?.note && h('p', { class: 'muted' }, `Letzte Notiz: ${last.note}`),
       advice(e),
       warmup(e),

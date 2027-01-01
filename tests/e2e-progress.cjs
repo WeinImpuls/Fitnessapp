@@ -77,6 +77,24 @@ const session = (ago, w, r = 7) => ({
     await p.getByRole('link', { name: 'Training', exact: true }).click();
     await p.getByText('0 von 3 Trainings diese Woche').waitFor();
   };
+  const previous = async () => {
+    const p = await open([session(14, 95), session(7, 97.5, 8)]);
+    await p.getByRole('button', { name: 'Tag A starten' }).click();
+    await p.locator('.last-time', { hasText: '97,5 kg × 8/8/8/8' }).waitFor();
+    const reps = p.getByLabel('Wiederholungen', { exact: true });
+    const weight = p.getByLabel('Gewicht (kg)', { exact: true });
+    for (const [w, r] of [['100', '6'], ['97,5', '9'], ['97,5', '8'], ['97,5', '7']]) {
+      await weight.fill(w);
+      await reps.fill(r);
+      await p.getByRole('button', { name: 'Satz geschafft' }).click();
+    }
+    assert.deepEqual(await p.locator('.delta').allTextContents(), ['+2,5 kg', '+1 Wdh.', 'wie zuletzt', '−1 Wdh.']);
+    await shot(p, '40-vergleich');
+    await p.locator('.last-time').click();
+    assert.equal(await p.locator('dialog li').count(), 2);
+    await p.waitForTimeout(150);
+    await shot(p, '41-verlauf');
+  };
   const optional = async () => {
     const p = await open([]);
     await p.getByRole('button', { name: 'Tag C (optional) starten' }).click();
@@ -86,7 +104,7 @@ const session = (ago, w, r = 7) => ({
     await p.locator('.card').last().scrollIntoViewIfNeeded();
     await shot(p, '33-tag-c');
   };
-  await Promise.all([stall(), comeback(), goal(), optional()]);
+  await Promise.all([stall(), comeback(), goal(), previous(), optional()]);
   assert.deepEqual(errors, []);
   await browser.close();
   server.close();

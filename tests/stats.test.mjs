@@ -152,3 +152,10 @@ test('Wochenserie: laufende Woche bricht nicht ab, Pausen werden übersprungen',
   assert.equal(s.weekStreak(full, 2, ['2027-01-18'], '2027-02-09'), 0);
   assert.equal(s.trainingsInWeek(full, '2027-01-11'), 2);
 });
+
+test('letzte Trainings einer Übung, neuestes zuerst, Sätze zusammengefasst', () => {
+  const list = [sess('2027-01-11', 'A', 'Latzug', [[60, 8], [60, 7], [55, 9]]), sess('2027-01-04', 'A', 'latzug', [[55, 8]]), sess('2027-01-18', 'B', 'x', [[1, 1]])];
+  assert.deepEqual(s.exerciseHistory(list, 'Latzug').map(x => x.date), ['2027-01-11', '2027-01-04']);
+  assert.equal(s.lastExercise(list, 'Dips'), null);
+  assert.deepEqual(s.groupSets(s.lastExercise(list, 'Latzug').sets), [{ w: 60, reps: [8, 7] }, { w: 55, reps: [9] }]);
+});
