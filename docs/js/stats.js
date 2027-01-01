@@ -233,6 +233,26 @@ export const weekly = (sessions, today) => {
   return weeks;
 };
 
+/** Trainingstage in der Woche, die am angegebenen Montag beginnt. */
+export const trainingsInWeek = (sessions, monday) =>
+  new Set(sessions.filter(s => s.exercises.some(e => e.sets.length) && mondayOf(s.date) === monday).map(s => s.date)).size;
+
+/**
+ * Wochen in Folge mit erreichtem Ziel. Die laufende Woche zählt erst, wenn sie
+ * geschafft ist, unterbricht aber nicht. Pausenwochen werden übersprungen.
+ */
+export const weekStreak = (sessions, goal, paused, today) => {
+  if (!sessions.length) return 0;
+  const first = mondayOf(sortSessions(sessions)[0].date);
+  const current = mondayOf(today);
+  let streak = 0;
+  for (let week = current; week >= first; week = addDays(week, -7)) {
+    if (trainingsInWeek(sessions, week) >= goal) streak += 1;
+    else if (week !== current && !paused.includes(week)) break;
+  }
+  return streak;
+};
+
 export const muscleSetsPerWeek = (sessions, today) => {
   const n = weekSpan(sessions, today);
   const total = new Map();

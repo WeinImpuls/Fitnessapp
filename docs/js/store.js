@@ -12,7 +12,8 @@ const fresh = () => ({
   sessions: [],
   deleted: [],
   active: null,
-  settings: { url: '', token: '', sound: true },
+  pausedWeeks: [],
+  settings: { url: '', token: '', sound: true, weeklyGoal: 2 },
   lastSync: null
 });
 
@@ -177,6 +178,12 @@ export const discardWorkout = () => {
 export const touchSession = session => {
   session.dirty = true;
   session.rev = (session.rev || 0) + 1;
+  save();
+};
+
+export const togglePausedWeek = monday => {
+  state.pausedWeeks = state.pausedWeeks.includes(monday)
+    ? state.pausedWeeks.filter(w => w !== monday) : [...state.pausedWeeks, monday];
   save();
 };
 

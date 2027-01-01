@@ -62,6 +62,17 @@ div.hint { display: flex; align-items: center; justify-content: space-between; g
 div.hint .btn { flex: none; background: var(--surface); }
 div.hint.good { display: block; }
 .empty { text-align: center; padding: 56px 20px; display: grid; gap: 8px; }
+.goal-card { width: 100%; border: 0; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 16px; }
+.goal-text { display: grid; gap: 1px; }
+.goal-dots { display: flex; gap: 6px; flex: none; }
+.goal-dots i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line); }
+.goal-dots i.on { border-color: var(--good); background: var(--good); color: var(--bg); }
+.goal-dots .icon { width: 16px; height: 16px; stroke-width: 3.4; }
+.weeks { display: grid; }
+.weeks li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 62px; border-bottom: 1px solid var(--line); }
+.weeks .btn.on { background: var(--text); color: var(--bg); }
+.week-ok { display: flex; align-items: center; gap: 6px; }
+.week-ok .icon, .weeks .btn .icon { width: 18px; height: 18px; }
 .history { display: grid; gap: 10px; }
 .history .card { gap: 3px; }
 .ex-list { display: grid; gap: 7px; }

@@ -55,6 +55,28 @@ const session = (ago, w, r = 7) => ({
     assert.equal(await rows(p), '90 kg × 7');
     await shot(p, '32-wiedereinstieg');
   };
+  const goal = async () => {
+    // Zwei volle Wochen, dann eine ausgelassene, unabhängig vom heutigen Wochentag
+    const weekday = (new Date().getDay() + 6) % 7;
+    const p = await open([21, 20, 14, 13].map(d => session(d + weekday, 100)));
+    await p.getByText('0 von 2 Trainings diese Woche').waitFor();
+    await p.getByText('Noch keine Woche in Folge').waitFor();
+    await p.locator('.goal-card').click();
+    await p.getByRole('button', { name: /^\d.* Pause$/ }).click();
+    await p.waitForTimeout(150);
+    await shot(p, '34-wochen');
+    await p.getByRole('button', { name: 'Schließen' }).click();
+    await p.getByText('2 Wochen in Folge geschafft').waitFor();
+    await shot(p, '35-start');
+    await p.reload();
+    await p.getByText('2 Wochen in Folge geschafft').waitFor();
+    await p.getByRole('link', { name: 'Einstellungen' }).last().click();
+    await p.getByRole('button', { name: '3', exact: true }).click();
+    assert.ok((await p.locator('.bar').boundingBox()).height <= 64, 'Kopfzeile bricht um');
+    await shot(p, '36-einstellungen');
+    await p.getByRole('link', { name: 'Training', exact: true }).click();
+    await p.getByText('0 von 3 Trainings diese Woche').waitFor();
+  };
   const optional = async () => {
     const p = await open([]);
     await p.getByRole('button', { name: 'Tag C (optional) starten' }).click();
@@ -64,7 +86,7 @@ const session = (ago, w, r = 7) => ({
     await p.locator('.card').last().scrollIntoViewIfNeeded();
     await shot(p, '33-tag-c');
   };
-  await Promise.all([stall(), comeback(), optional()]);
+  await Promise.all([stall(), comeback(), goal(), optional()]);
   assert.deepEqual(errors, []);
   await browser.close();
   server.close();

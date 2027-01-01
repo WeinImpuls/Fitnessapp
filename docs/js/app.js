@@ -3,11 +3,11 @@ import { h, icon, fmt, parseNum, toast, sheet, confirmSheet } from './dom.js';
 import { chart } from './chart.js';
 import { workoutView, tile } from './workout.js';
 import {
-  state, save, startWorkout, deleteSession, discardWorkout, touchSession, savePlan, sync, connect,
+  state, save, startWorkout, deleteSession, discardWorkout, touchSession, togglePausedWeek, savePlan, sync, connect,
   onSync, syncStatus, isConnected, pendingCount
 } from './store.js';
 import {
-  dateStr, filterRange, sortSessions, nextDayIndex, sessionSets, sessionVolume, weekSpan, weekly, isOptional,
+  dateStr, filterRange, sortSessions, nextDayIndex, sessionSets, sessionVolume, weekSpan, weekly, isOptional, mondayOf, addDays, trainingsInWeek, weekStreak,
   exerciseNames, exerciseSeries, muscleSetsPerWeek, bodyweightSeries, records, key
 } from './stats.js';
 
@@ -33,21 +33,66 @@ const syncText = () => {
 };
 const syncClass = () => (!isConnected() || syncStatus.error || pendingCount() ? 'warn' : 'ok');
 
-const page = (title, content, { back } = {}) => {
+const page = (title, content, { back, status = true } = {}) => {
   const active = '#/' + (location.hash.split('/')[1] || '');
   app.className = '';
   app.replaceChildren(
     h('header', { class: 'bar' },
       back && h('a', { class: 'icon-btn', href: back, 'aria-label': 'Zurück' }, icon('back')),
       h('h1', { class: 'bar-title' }, title),
-      h('a', { class: 'sync', href: '#/einstellungen' }, h('i', { class: syncClass() }), h('span', {}, syncText())),
-      h('a', { class: 'icon-btn', href: '#/einstellungen', 'aria-label': 'Einstellungen' }, icon('gear'))),
+      status && h('a', { class: 'sync', href: '#/einstellungen' }, h('i', { class: syncClass() }), h('span', {}, syncText())),
+      status && h('a', { class: 'icon-btn', href: '#/einstellungen', 'aria-label': 'Einstellungen' }, icon('gear'))),
     h('main', {}, content),
     h('nav', { class: 'tabs', 'aria-label': 'Hauptnavigation' }, TABS.map(([href, label, ic]) =>
       h('a', { href, 'aria-current': href === active ? 'page' : null }, icon(ic), h('span', {}, label)))));
 };
 
 // ---------- Startseite ----------
+
+const weekState = monday => {
+  const goal = state.settings.weeklyGoal;
+  const done = trainingsInWeek(state.sessions, monday);
+  return { done, goal, reached: done >= goal, paused: done < goal && state.pausedWeeks.includes(monday) };
+};
+
+const goalCard = () => {
+  const { done, goal, reached, paused } = weekState(mondayOf(today()));
+  const streak = weekStreak(state.sessions, goal, state.pausedWeeks, today());
+  return h('button', { class: 'card goal-card', onclick: weeksSheet },
+    h('span', { class: 'goal-text' },
+      h('strong', {}, paused ? 'Diese Woche pausiert' : reached ? 'Wochenziel geschafft' : `${done} von ${goal} Trainings diese Woche`),
+      h('span', { class: 'muted small' }, streak ? `${fmt.count(streak, 'Woche', 'Wochen')} in Folge geschafft` : 'Noch keine Woche in Folge')),
+    h('span', { class: 'goal-dots', 'aria-hidden': 'true' }, Array.from({ length: goal }, (_, i) =>
+      h('i', { class: i < done ? 'on' : '' }, i < done && icon('check')))));
+};
+
+const weeksSheet = () => sheet('Wochenziel', () => {
+  const list = h('ul', { class: 'weeks' });
+  const draw = () => {
+    const current = mondayOf(today());
+    const first = state.sessions.length ? mondayOf(sortSessions(state.sessions)[0].date) : current;
+    const weeks = Array.from({ length: 8 }, (_, i) => addDays(current, -7 * i)).filter(w => w === current || w >= first);
+    list.replaceChildren(...weeks.map(w => {
+      const { done, goal, reached } = weekState(w);
+      const isPaused = state.pausedWeeks.includes(w);
+      const label = w === current ? 'Diese Woche' : `${fmt.dateShort(w)} bis ${fmt.dateShort(addDays(w, 6))}`;
+      return h('li', {},
+        h('span', {}, label, h('span', { class: 'muted small block' }, `${done} von ${goal} Trainings`)),
+        reached
+          ? h('span', { class: 'good week-ok' }, icon('check'), 'Geschafft')
+          : h('button', {
+            class: `btn small ${isPaused ? 'on' : ''}`, 'aria-pressed': String(isPaused), 'aria-label': `${label} Pause`,
+            onclick: () => { togglePausedWeek(w); draw(); render(); }
+          }, isPaused && icon('check'), 'Pause'));
+    }));
+  };
+  draw();
+  return [
+    h('p', { class: 'muted' }, 'Warst du im Urlaub oder krank? Mit "Pause" bleibt deine Serie erhalten.'),
+    list,
+    h('p', { class: 'muted small' }, 'Die Anzahl pro Woche änderst du in den Einstellungen.')
+  ];
+});
 
 const homeView = () => {
   const { days } = state.plan;
@@ -66,6 +111,7 @@ const homeView = () => {
       }, icon('reset'), 'Tag zurücksetzen')),
     !isConnected() && state.sessions.length > 0 && h('a', { class: 'hint', href: '#/einstellungen' },
       'Deine Trainings liegen nur auf diesem Gerät. Tippe hier, um dein Google Sheet zu verbinden.'),
+    goalCard(),
     days.map((d, i) => {
       const last = lastOf(d.name);
       const sets = d.exercises.reduce((n, e) => n + e.sets, 0);
@@ -402,12 +448,21 @@ const settingsView = () => {
         h('button', { class: 'btn', onclick: () => sync() }, 'Jetzt abgleichen'),
         h('button', { class: 'btn', onclick: showQr }, 'Handy verbinden')),
       connected ? h('details', {}, h('summary', {}, 'Zugangsdaten'), form) : form),
+    h('section', { class: 'card' }, h('h2', {}, 'Wochenziel'),
+      h('p', { class: 'muted' }, 'Trainings pro Woche'),
+      segmented('Trainings pro Woche', [1, 2, 3, 4, 5].map(n => [n, String(n)]), state.settings.weeklyGoal, n => {
+        state.settings.weeklyGoal = n;
+        save();
+        const y = window.scrollY;
+        settingsView();
+        window.scrollTo(0, y);
+      })),
     h('section', { class: 'card' }, h('h2', {}, 'Pausentimer'),
       h('label', { class: 'check' },
         h('input', { type: 'checkbox', checked: state.settings.sound, onchange: ev => { state.settings.sound = ev.target.checked; save(); } }),
         'Ton am Ende der Pause'),
       h('p', { class: 'muted small' }, 'Die Vibration bleibt immer an. Der Bildschirm bleibt während des Trainings eingeschaltet.'))
-  ], { back: '#/' });
+  ], { back: '#/', status: false });
 };
 
 const showQr = () => sheet('Handy verbinden', () => {

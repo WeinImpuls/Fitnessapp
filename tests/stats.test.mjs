@@ -139,3 +139,16 @@ test('Zusatztag wird nie als nächster Tag vorgeschlagen', () => {
   assert.equal(s.nextDayIndex(defaultPlan, [a, extra]), 1);
   assert.equal(s.nextDayIndex({ days: [{ name: 'optional' }] }, []), 0);
 });
+
+test('Wochenserie: laufende Woche bricht nicht ab, Pausen werden übersprungen', () => {
+  // Montage: 4., 11., 18., 25. Jänner und 1. Februar
+  const t = (...dates) => dates.map(d => sess(d, 'A', 'x', [[1, 1]]));
+  const full = t('2027-01-04', '2027-01-07', '2027-01-11', '2027-01-17', '2027-01-25', '2027-01-28');
+  assert.equal(s.weekStreak([], 2, [], '2027-02-02'), 0);
+  assert.equal(s.weekStreak(full, 2, [], '2027-02-02'), 1);
+  assert.equal(s.weekStreak(full, 2, ['2027-01-18'], '2027-02-02'), 3);
+  assert.equal(s.weekStreak([...full, ...t('2027-02-01', '2027-02-02')], 2, ['2027-01-18'], '2027-02-02'), 4);
+  assert.equal(s.weekStreak([...full, ...t('2027-02-01', '2027-02-01')], 2, ['2027-01-18'], '2027-02-02'), 3);
+  assert.equal(s.weekStreak(full, 2, ['2027-01-18'], '2027-02-09'), 0);
+  assert.equal(s.trainingsInWeek(full, '2027-01-11'), 2);
+});
