@@ -1,6 +1,6 @@
 // Ansicht während des Trainings: eine Übung pro Bildschirm, große Tasten im Daumenbereich.
 import { h, icon, fmt, parseNum, toast, sheet, confirmSheet } from './dom.js';
-import { state, save, addActiveExercise, buildSession, finishWorkout, discardWorkout, resetWorkout, swapOptions, swapExercise } from './store.js';
+import { state, save, addActiveExercise, buildSession, finishWorkout, discardWorkout, resetWorkout, swapOptions, swapExercise, toggleLight } from './store.js';
 import { lastExercise, key, newRecords, warmupSets, sessionSets, sessionVolume, bodyweightSeries } from './stats.js';
 
 const WEIGHT_STEP = 5; // kg, dazu kommt die Steigerung der Übung als kleiner Schritt
@@ -200,6 +200,23 @@ const swap = () => {
       }, h('label', { for: 'swap-name' }, 'Andere Übung'), input, h('button', { class: 'btn' }, 'Übernehmen'))
     ];
   });
+};
+
+/** Hinweis zur heutigen Vorgabe. */
+const advice = e => {
+  const started = e.sets.some(s => s.done);
+  if (e.kind === 'up') return h('p', { class: 'hint good' }, `Letztes Mal alle Sätze geschafft. Heute ${fmt.kg(e.step)} kg mehr.`);
+  if (e.kind === 'new') return h('p', { class: 'hint' }, 'Erstes Mal: Wähle ein Gewicht, bei dem am Satzende noch 1 bis 2 Wiederholungen möglich wären.');
+  if (e.kind === 'comeback') return h('p', { class: 'hint' }, `Nach ${e.days} Tagen Pause steigst du heute leichter ein. Nächstes Mal geht es zurück zum alten Gewicht.`);
+  if (e.kind === 'return') return h('p', { class: 'hint good' }, 'Nach der leichten Einheit geht es zurück zu deinem Arbeitsgewicht.');
+  if (e.kind !== 'stall') return null;
+  if (e.beforeLight) {
+    return h('div', { class: 'hint' }, 'Heute leichter zur Erholung. Nächstes Mal geht es zurück zum alten Gewicht.',
+      !started && h('button', { class: 'btn small', onclick: () => change(() => toggleLight(e)) }, 'Rückgängig'));
+  }
+  return !started && h('div', { class: 'hint' },
+    `Seit ${e.count} Trainings kein Fortschritt. Trainiere heute leichter oder tausche die Übung.`,
+    h('button', { class: 'btn small', onclick: () => change(() => toggleLight(e)) }, 'Heute leichter'));
 };
 
 const hasWarmup = e => e.repMax <= 10 || e.warmShow;
@@ -404,8 +421,7 @@ const draw = () => {
       h('p', { class: 'goal' }, goal),
       e.hint && h('p', { class: 'muted' }, e.hint),
       last?.note && h('p', { class: 'muted' }, `Letzte Notiz: ${last.note}`),
-      e.kind === 'up' && h('p', { class: 'hint good' }, `Letztes Mal alle Sätze geschafft. Heute ${fmt.kg(e.step)} kg mehr.`),
-      e.kind === 'new' && h('p', { class: 'hint' }, 'Erstes Mal: Wähle ein Gewicht, bei dem am Satzende noch 1 bis 2 Wiederholungen möglich wären.'),
+      advice(e),
       warmup(e),
       rows,
       h('div', { class: 'row-actions' },

@@ -7,7 +7,7 @@ import {
   onSync, syncStatus, isConnected, pendingCount
 } from './store.js';
 import {
-  dateStr, filterRange, sortSessions, nextDayIndex, sessionSets, sessionVolume, weekSpan, weekly,
+  dateStr, filterRange, sortSessions, nextDayIndex, sessionSets, sessionVolume, weekSpan, weekly, isOptional,
   exerciseNames, exerciseSeries, muscleSetsPerWeek, bodyweightSeries, records, key
 } from './stats.js';
 
@@ -77,7 +77,8 @@ const homeView = () => {
       };
       return h('section', { class: `card ${i === next && !a ? 'next' : ''}` },
         h('div', { class: 'card-head' }, h('h2', {}, d.name),
-          i === next && !a && h('span', { class: 'badge' }, 'Als Nächstes dran')),
+          i === next && !a && h('span', { class: 'badge' }, 'Als Nächstes dran'),
+          isOptional(d.name) && h('span', { class: 'badge' }, 'Zusatztag')),
         h('p', { class: 'muted' }, `${fmt.count(d.exercises.length, 'Übung', 'Übungen')}, ${fmt.count(sets, 'Satz', 'Sätze')}, etwa ${minutes} Min.`,
           last && h('br'), last && `Zuletzt am ${fmt.date(last.date)}`),
         h('ul', { class: 'ex-list' }, d.exercises.map(e =>
@@ -267,6 +268,7 @@ const planView = () => page('Plan', [
       go(`#/plan/${plan.days.length - 1}`);
     }
   }, icon('plus'), 'Trainingstag hinzufügen'),
+  h('p', { class: 'muted' }, 'Steht "optional" im Namen eines Trainingstags, schlägt die App ihn nie als nächsten Tag vor.'),
   h('p', { class: 'muted' }, 'Du kannst den Plan auch im Google Sheet im Blatt "Plan" ändern. Die App übernimmt ihn beim nächsten Abgleich.')
 ]);
 

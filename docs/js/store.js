@@ -1,7 +1,7 @@
 // Zustand, Speicherung am Gerät und Abgleich mit dem Google Sheet.
 import { defaultPlan } from './default-plan.js';
 import { alternatives, catalogEntry } from './alternatives.js';
-import { dateStr, dateTimeStr, key, lastExercise, suggest } from './stats.js';
+import { dateStr, dateTimeStr, key, lighterSets, recommend } from './stats.js';
 
 const STORAGE_KEY = 'fitnessapp.v1';
 
@@ -21,7 +21,10 @@ const load = () => {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY));
     if (!raw) return fresh();
     const base = fresh();
-    return { ...base, ...raw, settings: { ...base.settings, ...raw.settings } };
+    const merged = { ...base, ...raw, settings: { ...base.settings, ...raw.settings } };
+    // Ohne Sheet und ohne eigene Änderungen gilt immer der aktuelle Startplan der App.
+    if (!merged.settings.url && !merged.planRev && !merged.planDirty) merged.plan = base.plan;
+    return merged;
   } catch {
     return fresh();
   }
@@ -48,8 +51,19 @@ const newId = () => `${dateStr(new Date())}-${Math.random().toString(36).slice(2
 // ---------- Training ----------
 
 const activeExercise = planEx => {
-  const { kind, sets } = suggest(planEx, lastExercise(state.sessions, planEx.name));
-  return { ...planEx, note: '', kind, sets: sets.map(s => ({ ...s, done: false })) };
+  const { sets, ...advice } = recommend(planEx, state.sessions, dateStr(new Date()));
+  return { ...planEx, note: '', ...advice, sets: sets.map(s => ({ ...s, done: false })) };
+};
+
+/** Leichtere Einheit bei Stillstand ein- oder ausschalten, solange noch kein Satz erledigt ist. */
+export const toggleLight = e => {
+  if (e.beforeLight) {
+    e.sets = e.beforeLight;
+    e.beforeLight = null;
+  } else {
+    e.beforeLight = e.sets;
+    e.sets = lighterSets(e.sets, e).map(s => ({ ...s, done: false }));
+  }
 };
 
 export const startWorkout = dayIndex => {

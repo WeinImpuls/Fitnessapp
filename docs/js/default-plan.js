@@ -1,4 +1,4 @@
-// Startplan: Ganzkörper an 2 Tagen pro Woche, Ziel Muskelaufbau.
+// Startplan: Ganzkörper an 2 Tagen pro Woche plus kurzer Zusatztag, Ziel Muskelaufbau.
 // Wird nur verwendet, solange im Google Sheet noch kein eigener Plan steht.
 const ex = (name, muscle, sets, repMin, repMax, rest, step, hint) =>
   ({ name, muscle, sets, repMin, repMax, rest, step, hint });
@@ -27,6 +27,17 @@ export const defaultPlan = {
         ex('Face Pulls Kabel', 'Schultern', 3, 12, 15, 60, 2.5, 'Zur Stirn ziehen, Ellbogen hoch'),
         ex('Wadenheben', 'Waden', 3, 10, 15, 60, 5, 'Unten kurz dehnen, oben kurz halten'),
         ex('Kabelcrunch', 'Bauch', 2, 10, 15, 60, 2.5, 'Aus dem Bauch einrollen, nicht ziehen')
+      ]
+    },
+    {
+      name: 'Tag C (optional)',
+      exercises: [
+        ex('Brustpresse Maschine', 'Brust', 3, 8, 12, 90, 2.5, 'Schultern tief und hinten halten'),
+        ex('Rudermaschine mit Bruststütze', 'Rücken', 3, 8, 12, 90, 2.5, 'Brust bleibt am Polster'),
+        ex('Beinstrecker Maschine', 'Beine vorne', 3, 10, 15, 60, 2.5, 'Oben kurz halten'),
+        ex('Seitheben Kabel', 'Schultern', 2, 12, 15, 60, 1, 'Gewicht pro Seite eintragen'),
+        ex('Bizepscurls Kabel', 'Bizeps', 2, 10, 12, 60, 2.5, 'Ellbogen bleiben am Körper'),
+        ex('Trizepsdrücken über Kopf Kabel', 'Trizeps', 2, 10, 12, 60, 2.5, 'Arme ganz strecken')
       ]
     }
   ]

@@ -78,13 +78,18 @@ export const warmupSets = (weight, { repMax, step }) => {
   return out;
 };
 
+/** Tage mit "optional" im Namen werden angeboten, aber nie als nächster Pflichttag vorgeschlagen. */
+export const isOptional = name => /optional/i.test(name || '');
+
 export const nextDayIndex = (plan, sessions) => {
-  const sorted = sortSessions(sessions);
-  for (let i = sorted.length - 1; i >= 0; i--) {
-    const idx = plan.days.findIndex(d => key(d.name) === key(sorted[i].day));
-    if (idx >= 0) return (idx + 1) % plan.days.length;
+  const all = plan.days.map((_, i) => i);
+  const required = all.filter(i => !isOptional(plan.days[i].name));
+  const cycle = required.length ? required : all;
+  for (const s of sortSessions(sessions).reverse()) {
+    const at = cycle.findIndex(i => key(plan.days[i].name) === key(s.day));
+    if (at >= 0) return cycle[(at + 1) % cycle.length];
   }
-  return 0;
+  return cycle[0] ?? 0;
 };
 
 export const exerciseNames = sessions => {
@@ -110,6 +115,79 @@ export const exerciseSeries = (sessions, name) => {
       sets
     }];
   });
+};
+
+export const BREAK_DAYS = 14;
+export const STALL_SESSIONS = 3;
+const LIGHT_SHARE = 0.9;
+const LIGHT_LIMIT = 0.94; // wegen Rundung etwas über 0,9
+
+/** Längste Trainingspause in Tagen zwischen zwei Daten, egal welche Übungen trainiert wurden. */
+export const longestBreak = (sessions, from, to) => {
+  const dates = [from, ...sessions.map(s => s.date).filter(d => d > from && d < to).sort(), to];
+  let max = 0;
+  for (let i = 1; i < dates.length; i++) {
+    max = Math.max(max, Math.round((parseDate(dates[i]) - parseDate(dates[i - 1])) / 864e5));
+  }
+  return max;
+};
+
+/** Etwa 10 % weniger Gewicht. Wäre der kleinste Schritt zu groß, sinken stattdessen die Wiederholungen. */
+export const lighterSets = (sets, { step, repMin }) => {
+  const unit = step > 0 ? step : 2.5;
+  return sets.map(({ w, r }) => {
+    let light = Math.round(Math.round((w * LIGHT_SHARE) / unit) * unit * 100) / 100;
+    if (light >= w && unit / w <= 0.2) light = Math.round((w - unit) * 100) / 100;
+    return light > 0 && light < w ? { w: light, r } : { w, r: Math.max(1, Math.min(repMin, r - 2)) };
+  });
+};
+
+/**
+ * Verlauf einer Übung mit der Markierung "light" für bewusst leichtere Einheiten.
+ * Zwei leichtere Einheiten in Folge gelten als neues, niedrigeres Arbeitsgewicht.
+ */
+const markedSeries = (sessions, name) => {
+  let ref = null;
+  return exerciseSeries(sessions, name).map(p => {
+    const light = Boolean(ref) && !ref.skipped && p.weight > 0 && p.weight <= LIGHT_LIMIT * ref.weight;
+    const out = { ...p, light, ref: light ? ref : p };
+    ref = light ? { ...ref, skipped: true } : p;
+    return out;
+  });
+};
+
+/** Wie viele Trainings in Folge ohne Verbesserung. Pausen und leichte Einheiten setzen den Zähler zurück. */
+const stalledFor = (sessions, series) => {
+  const best = { e1rm: 0, volume: 0, reps: 0 };
+  let count = 0;
+  series.forEach((p, i) => {
+    const better = p.e1rm > best.e1rm + 0.01 || p.volume > best.volume + 0.01 || (!p.weight && p.reps > best.reps);
+    const paused = i > 0 && longestBreak(sessions, series[i - 1].date, p.date) >= BREAK_DAYS;
+    for (const k of Object.keys(best)) best[k] = Math.max(best[k], p[k]);
+    count = better || p.light || paused ? 0 : count + 1;
+  });
+  return count;
+};
+
+/**
+ * Vorgabe für heute. kind: new, up, hold, stall (Stillstand), comeback (nach
+ * einer Trainingspause leichter), return (nach leichter Einheit zurück).
+ */
+export const recommend = (planEx, sessions, today) => {
+  const series = markedSeries(sessions, planEx.name);
+  const last = series[series.length - 1];
+  if (!last) return suggest(planEx, null);
+  const normal = suggest(planEx, last);
+  const pause = longestBreak(sessions, last.date, today);
+  if (pause >= BREAK_DAYS) {
+    const before = { ...planEx, step: 0 };
+    return { kind: 'comeback', days: pause, sets: lighterSets(suggest(before, last.ref).sets, planEx) };
+  }
+  if (last.light && last.sets.every(s => s.r >= planEx.repMin)) {
+    return { ...suggest(planEx, last.ref), kind: 'return' };
+  }
+  const count = stalledFor(sessions, series);
+  return normal.kind === 'hold' && count >= STALL_SESSIONS ? { ...normal, kind: 'stall', count } : normal;
 };
 
 export const records = sessions =>

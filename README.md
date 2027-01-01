@@ -48,7 +48,8 @@ Kein Framework und kein Bundler. `docs/` ist die fertige App.
 npm start        # lokal auf http://localhost:8080
 npm run build    # nach jeder Änderung in docs/, sonst erhalten Handys kein Update
 npm test         # Rechenlogik und Sheet-Script
-node tests/e2e.cjs   # kompletter Durchlauf im Browser, benötigt Playwright
+node tests/e2e.cjs            # kompletter Durchlauf im Browser, benötigt Playwright
+node tests/e2e-progress.cjs   # Stillstand, Wiedereinstieg, Zusatztag
 ```
 
 Nach Änderungen an `Code.gs` im Apps-Script-Editor unter **Bereitstellungen verwalten > Bearbeiten** eine **neue Version** wählen, dann bleibt die Adresse gleich.

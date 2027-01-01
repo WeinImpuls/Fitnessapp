@@ -1,13 +1,9 @@
 // Kompletter Durchlauf im Browser. Start: node tests/e2e.cjs [Ordner für Screenshots]
 const { chromium, devices } = require('playwright');
 const assert = require('node:assert/strict');
-const http = require('node:http');
-const { readFileSync, existsSync } = require('node:fs');
-const path = require('node:path');
+const { serve } = require('./serve.cjs');
 
-const docs = path.join(__dirname, '../docs');
 const shots = process.argv[2];
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const API = 'https://script.google.com/macros/s/TEST/exec';
 
 (async () => {
@@ -25,12 +21,7 @@ const API = 'https://script.google.com/macros/s/TEST/exec';
     });
   }
 
-  const server = http.createServer((req, res) => {
-    const file = path.join(docs, decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
-    if (!existsSync(file)) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'text/plain' });
-    res.end(readFileSync(file));
-  }).listen(0);
+  const server = serve();
   const base = `http://localhost:${server.address().port}/`;
 
   const browser = await chromium.launch();
@@ -106,7 +97,7 @@ const API = 'https://script.google.com/macros/s/TEST/exec';
   await page.getByText('Jetzt abgleichen').waitFor();
   await page.getByText('Im Sheet gespeichert').first().waitFor();
   assert.equal(sets(), 4);
-  assert.equal(backend.sheets.Plan.getLastRow(), 15);
+  assert.equal(backend.sheets.Plan.getLastRow(), 21);
   await page.getByRole('button', { name: 'Handy verbinden' }).click();
   await page.locator('.qr').waitFor();
   await page.waitForTimeout(100);

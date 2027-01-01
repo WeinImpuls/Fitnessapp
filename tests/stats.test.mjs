@@ -75,3 +75,67 @@ test('jede Übung im Startplan hat Alternativen', () => {
   assert.deepEqual(alternatives('Unbekannt', ''), []);
   assert.ok(alternatives('Latzug', 'Rücken', [{ name: 'Mein Zug', muscle: 'rücken' }]).includes('Mein Zug'));
 });
+
+const squat = { name: 'Kniebeuge', sets: 2, repMin: 6, repMax: 8, step: 2.5 };
+const hist = (...list) => list.map(([date, w, r = 7]) => sess(date, 'Tag A', 'Kniebeuge', [[w, r], [w, r]]));
+const weekly4 = [['2027-02-01', 100], ['2027-02-08', 100], ['2027-02-15', 100], ['2027-02-22', 100]];
+
+test('Stillstand erst nach drei Trainings ohne Verbesserung', () => {
+  const at = (list, today) => s.recommend(squat, hist(...list), today);
+  assert.equal(at(weekly4.slice(0, 3), '2027-02-22').kind, 'hold');
+  assert.deepEqual([at(weekly4, '2027-03-01').kind, at(weekly4, '2027-03-01').count], ['stall', 3]);
+  const better = [...weekly4.slice(0, 3), ['2027-02-22', 102.5, 7]];
+  assert.equal(at(better, '2027-03-01').kind, 'hold');
+  const topped = [...weekly4.slice(0, 3), ['2027-02-22', 100, 8]];
+  assert.equal(at(topped, '2027-03-01').kind, 'up');
+});
+
+test('nach leichter Einheit zurück zum Arbeitsgewicht, Zähler beginnt neu', () => {
+  const list = [...weekly4, ['2027-03-01', 90]];
+  const r = s.recommend(squat, hist(...list), '2027-03-08');
+  assert.equal(r.kind, 'return');
+  assert.deepEqual(r.sets, Array(2).fill({ w: 100, r: 7 }));
+  list.push(['2027-03-08', 100], ['2027-03-15', 100]);
+  assert.equal(s.recommend(squat, hist(...list), '2027-03-22').kind, 'hold');
+  list.push(['2027-03-22', 100]);
+  assert.equal(s.recommend(squat, hist(...list), '2027-03-29').kind, 'stall');
+  // zwei leichtere Einheiten hintereinander sind Absicht
+  const lower = s.recommend(squat, hist(...weekly4, ['2027-03-01', 90], ['2027-03-08', 90]), '2027-03-15');
+  assert.equal(lower.sets[0].w, 90);
+  // war schon die leichte Einheit zu schwer, geht es nicht wieder hinauf
+  assert.equal(s.recommend(squat, hist(...weekly4, ['2027-03-01', 90, 4]), '2027-03-08').sets[0].w, 90);
+});
+
+test('Wiedereinstieg ab 14 Tagen Pause, auch für die zweite Einheit danach', () => {
+  const list = hist(['2027-02-01', 100, 8]);
+  assert.equal(s.recommend(squat, list, '2027-02-14').kind, 'up');
+  const r = s.recommend(squat, list, '2027-02-15');
+  assert.deepEqual(r, { kind: 'comeback', days: 14, sets: Array(2).fill({ w: 90, r: 8 }) });
+  const other = sess('2027-02-22', 'Tag B', 'Latzug', [[60, 8]]);
+  assert.equal(s.recommend(squat, [...list, other], '2027-02-25').kind, 'comeback');
+  // nur die Übung fehlte, trainiert wurde trotzdem
+  const busy = ['2027-02-08', '2027-02-15', '2027-02-22'].map(d => sess(d, 'Tag B', 'Latzug', [[60, 8]]));
+  assert.equal(s.recommend(squat, [...list, ...busy], '2027-02-25').kind, 'up');
+});
+
+test('leichtere Gewichte werden bei jedem Ausgangsgewicht als leicht erkannt', () => {
+  for (const step of [1, 2, 2.5, 5]) {
+    for (let n = 5; n <= 60; n++) {
+      const w = n * step;
+      const [x] = s.lighterSets([{ w, r: 7 }], { step, repMin: 6 });
+      assert.ok(x.w < w && x.w <= 0.94 * w && x.w >= 0.79 * w, `${w} ${x.w}`);
+    }
+  }
+  assert.deepEqual(s.lighterSets([{ w: 0, r: 9 }, { w: 5, r: 7 }], { step: 2.5, repMin: 6 }), [{ w: 0, r: 6 }, { w: 5, r: 5 }]);
+});
+
+test('Zusatztag wird nie als nächster Tag vorgeschlagen', () => {
+  const c = defaultPlan.days[2].name;
+  assert.ok(s.isOptional(c));
+  const a = sess('2027-01-04', 'Tag A', 'x', [[1, 1]]);
+  const b = sess('2027-01-07', 'Tag B', 'x', [[1, 1]]);
+  const extra = sess('2027-01-09', c, 'x', [[1, 1]]);
+  assert.equal(s.nextDayIndex(defaultPlan, [a, b]), 0);
+  assert.equal(s.nextDayIndex(defaultPlan, [a, extra]), 1);
+  assert.equal(s.nextDayIndex({ days: [{ name: 'optional' }] }, []), 0);
+});
