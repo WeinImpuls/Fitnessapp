@@ -63,6 +63,21 @@ export const suggest = (planEx, last) => {
   return { kind: up ? 'up' : 'hold', sets };
 };
 
+/**
+ * Aufwärmsätze aus dem Arbeitsgewicht, gerundet auf die Steigerung der Übung.
+ * Schwere Übungen (bis 8 Wiederholungen) bekommen drei Stufen, alle anderen zwei.
+ */
+export const warmupSets = (weight, { repMax, step }) => {
+  if (!(weight > 0)) return [];
+  const unit = step > 0 ? step : 2.5;
+  const out = [];
+  for (const [share, r] of repMax <= 8 ? [[0.5, 8], [0.7, 5], [0.85, 3]] : [[0.5, 8], [0.7, 5]]) {
+    const w = Math.round(Math.round((weight * share) / unit) * unit * 100) / 100;
+    if (w > (out.length ? out[out.length - 1].w : 0) && w < weight) out.push({ w, r });
+  }
+  return out;
+};
+
 export const nextDayIndex = (plan, sessions) => {
   const sorted = sortSessions(sessions);
   for (let i = sorted.length - 1; i >= 0; i--) {

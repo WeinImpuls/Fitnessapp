@@ -1,9 +1,9 @@
 // VERSION wird von "npm run build" aus dem Inhalt der Dateien berechnet.
-const VERSION = 'd22db42e98';
+const VERSION = 'ef619b7d73';
 const CACHE = `fitness-${VERSION}`;
 const FILES = [
   './', 'index.html', 'style.css', 'manifest.webmanifest',
-  'js/app.js', 'js/store.js', 'js/stats.js', 'js/chart.js', 'js/dom.js', 'js/workout.js', 'js/default-plan.js',
+  'js/app.js', 'js/store.js', 'js/stats.js', 'js/chart.js', 'js/dom.js', 'js/workout.js', 'js/default-plan.js', 'js/alternatives.js',
   'vendor/qrcode.js', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'
 ];
 

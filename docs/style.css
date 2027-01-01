@@ -120,6 +120,15 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 .workout { flex: 1; align-content: start; gap: 9px; padding-bottom: 16px; }
 .workout h1 { text-wrap: balance; }
 .ex-nav { display: flex; align-items: center; justify-content: space-between; }
+.ex-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.ex-title h1 { min-width: 0; padding-top: 4px; }
+.ex-title .btn { flex: none; padding-inline: 11px; }
+.warmup { display: grid; gap: 5px; margin-top: 2px; }
+.warmup[hidden] { display: none; }
+.warm-sets { display: flex; gap: 6px; }
+.warm { flex: 1; min-height: 46px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 4px; border: 1px dashed var(--line); border-radius: 12px; background: none; white-space: nowrap; }
+.warm.done { border-style: solid; color: var(--muted); }
+.warm .icon { width: 18px; height: 18px; color: var(--good); }
 .goal { font-size: 1.05rem; }
 .sets { display: grid; gap: 6px; margin-top: 4px; }
 .set { scroll-margin-top: 76px; width: 100%; min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 6px 14px 6px 8px; border: 2px solid transparent; border-radius: 12px; background: var(--surface); text-align: left; }

@@ -1,6 +1,7 @@
 // Zustand, Speicherung am Gerät und Abgleich mit dem Google Sheet.
 import { defaultPlan } from './default-plan.js';
-import { dateStr, dateTimeStr, lastExercise, suggest } from './stats.js';
+import { alternatives, catalogEntry } from './alternatives.js';
+import { dateStr, dateTimeStr, key, lastExercise, suggest } from './stats.js';
 
 const STORAGE_KEY = 'fitnessapp.v1';
 
@@ -77,10 +78,45 @@ export const resetWorkout = () => {
   save();
 };
 
+const plannedExercise = name => state.plan.days.flatMap(d => d.exercises).find(e => key(e.name) === key(name));
+
+/** Alternativen zur Übung, ohne die, die heute ohnehin im Training stehen. */
+export const swapOptions = e => {
+  const own = state.sessions.flatMap(s => s.exercises);
+  const today = new Set(state.active.exercises.map(x => key(x.name)));
+  const back = e.planned && !today.has(key(e.planned)) ? [e.planned] : [];
+  const rest = alternatives(e.name, e.muscle, own).filter(n => !today.has(key(n)) && key(n) !== key(e.planned));
+  return [...back, ...rest];
+};
+
+/**
+ * Tauscht die Übung nur für heute. Bereits erledigte Sätze bleiben bei der
+ * alten Übung, die neue übernimmt dann die restlichen Sätze.
+ */
+export const swapExercise = (index, name) => {
+  const old = state.active.exercises[index];
+  const done = old.sets.filter(s => s.done);
+  const base = plannedExercise(name) || {
+    name, muscle: old.muscle, step: 2.5, hint: '', ...catalogEntry(name),
+    repMin: old.repMin, repMax: old.repMax, rest: old.rest
+  };
+  const next = {
+    ...activeExercise({ ...base, sets: Math.max(1, old.sets.length - done.length) }),
+    planned: old.planned || old.name
+  };
+  if (done.length) {
+    old.sets = done;
+    state.active.exercises.splice(index + 1, 0, next);
+    state.active.current = index + 1;
+  } else {
+    state.active.exercises[index] = next;
+  }
+  save();
+};
+
 export const addActiveExercise = name => {
-  const known = state.plan.days.flatMap(d => d.exercises).find(e => e.name === name);
-  state.active.exercises.push(activeExercise(known || {
-    name, muscle: '', sets: 3, repMin: 8, repMax: 12, rest: 90, step: 2.5, hint: ''
+  state.active.exercises.push(activeExercise(plannedExercise(name) || {
+    name, muscle: '', step: 2.5, hint: '', ...catalogEntry(name), sets: 3, repMin: 8, repMax: 12, rest: 90
   }));
   state.active.current = state.active.exercises.length - 1;
   save();

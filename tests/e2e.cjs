@@ -205,9 +205,39 @@ const API = 'https://script.google.com/macros/s/TEST/exec';
   await p2.waitForTimeout(3600);
   if (shots) await p2.screenshot({ path: `${shots}/16-schmal.png` });
 
+  // Aufwärmsätze und Tauschen, erledigte Sätze bleiben bei der alten Übung
+  await p2.getByRole('button', { name: 'Nächste Übung' }).click();
+  await p2.getByLabel('Gewicht (kg)', { exact: true }).fill('100');
+  assert.deepEqual(await p2.locator('.warm').allTextContents(), ['50 × 8', '70 × 5', '85 × 3']);
+  await p2.locator('.warm').first().click();
+  await p2.locator('.warm.done').waitFor();
+  assert.match(await p2.locator('.rest-time').textContent(), /^(1:00|0:5\d)$/);
+  if (shots) await p2.screenshot({ path: `${shots}/19-aufwaermen.png` });
+  await p2.getByRole('button', { name: 'Satz geschafft' }).click();
+  assert.equal(await p2.locator('.warm:visible').count(), 0);
+  await p2.getByRole('button', { name: 'Tauschen' }).click();
+  await p2.waitForTimeout(150);
+  if (shots) await p2.screenshot({ path: `${shots}/20-tauschen.png` });
+  await p2.getByRole('button', { name: /^Brustpresse Maschine/ }).click();
+  await p2.getByRole('heading', { name: 'Brustpresse Maschine' }).waitFor();
+  assert.equal(await p2.locator('.set').count(), 3);
+  await p2.getByText('Ersatz für Bankdrücken').waitFor();
+  await p2.getByRole('button', { name: 'Tauschen' }).click();
+  await p2.getByLabel('Andere Übung').fill('kniebeuge');
+  await p2.getByRole('button', { name: 'Übernehmen' }).click();
+  await p2.getByText('steht heute schon im Training').waitFor();
+  await p2.getByLabel('Andere Übung').fill('Meine Presse');
+  await p2.getByRole('button', { name: 'Übernehmen' }).click();
+  await p2.getByRole('heading', { name: 'Meine Presse' }).waitFor();
+  assert.equal(await p2.getByText(/^Übung 3 von 9$/).count(), 1);
+  const active = await p2.evaluate(() => JSON.parse(localStorage['fitnessapp.v1']).active.exercises.slice(1, 3).map(e => [e.name, e.muscle, e.sets.length]));
+  assert.deepEqual(active, [['Bankdrücken', 'Brust', 1], ['Meine Presse', 'Brust', 3]]);
+  await p2.waitForTimeout(200);
+  if (shots) await p2.screenshot({ path: `${shots}/21-getauscht.png` });
+
   // Tag zurücksetzen, im Training und auf der Startseite
   const saved = sets();
-  await p2.getByRole('button', { name: /Übung 1 von/ }).click();
+  await p2.getByRole('button', { name: /Übung 3 von/ }).click();
   await p2.waitForTimeout(200);
   if (shots) await p2.screenshot({ path: `${shots}/17-zuruecksetzen.png` });
   await p2.getByRole('button', { name: 'Tag zurücksetzen' }).click();

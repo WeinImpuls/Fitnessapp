@@ -1,9 +1,10 @@
 // Ansicht während des Trainings: eine Übung pro Bildschirm, große Tasten im Daumenbereich.
 import { h, icon, fmt, parseNum, toast, sheet, confirmSheet } from './dom.js';
-import { state, save, addActiveExercise, buildSession, finishWorkout, discardWorkout, resetWorkout } from './store.js';
-import { lastExercise, newRecords, sessionSets, sessionVolume, bodyweightSeries } from './stats.js';
+import { state, save, addActiveExercise, buildSession, finishWorkout, discardWorkout, resetWorkout, swapOptions, swapExercise } from './store.js';
+import { lastExercise, key, newRecords, warmupSets, sessionSets, sessionVolume, bodyweightSeries } from './stats.js';
 
 const WEIGHT_STEP = 5; // kg, dazu kommt die Steigerung der Übung als kleiner Schritt
+const WARMUP_REST = 60; // Sekunden
 
 let root;
 let go;
@@ -164,6 +165,62 @@ const confirmReset = () => confirmSheet('Tag zurücksetzen?',
     window.scrollTo(0, 0);
   });
 
+const swap = () => {
+  const e = exercise();
+  const done = e.sets.filter(s => s.done).length;
+  const choose = (name, close) => {
+    close();
+    stopRest();
+    swapExercise(state.active.current, name);
+    selected = null;
+    noteOpen = false;
+    draw();
+    window.scrollTo(0, 0);
+  };
+  sheet('Übung tauschen', close => {
+    const input = h('input', { type: 'text', id: 'swap-name', autocomplete: 'off', placeholder: 'Name der Übung' });
+    return [
+      h('p', { class: 'muted' }, done
+        ? `${done === 1 ? 'Dein erledigter Satz bleibt' : `Deine ${done} erledigten Sätze bleiben`} bei ${e.name}. Die neue Übung übernimmt den Rest.`
+        : `Ersatz für ${e.name}, nur für heute.`),
+      h('ol', { class: 'pick-list' }, swapOptions(e).map(name => {
+        const last = lastExercise(state.sessions, name);
+        return h('li', {}, h('button', { class: 'pick', onclick: () => choose(name, close) },
+          h('span', {}, name),
+          h('span', { class: 'muted' }, key(name) === key(e.planned) ? 'laut Plan' : last ? `zuletzt ${fmt.kg(Math.max(...last.sets.map(s => s.w)))} kg` : '')));
+      })),
+      h('form', {
+        onsubmit: ev => {
+          ev.preventDefault();
+          const name = input.value.trim();
+          if (!name) return;
+          if (state.active.exercises.some(x => key(x.name) === key(name))) return toast('Diese Übung steht heute schon im Training.');
+          choose(name, close);
+        }
+      }, h('label', { for: 'swap-name' }, 'Andere Übung'), input, h('button', { class: 'btn' }, 'Übernehmen'))
+    ];
+  });
+};
+
+const hasWarmup = e => e.repMax <= 10 || e.warmShow;
+const warmup = e => {
+  const sets = hasWarmup(e) && !e.sets.some(s => s.done) ? warmupSets(e.sets[0]?.w, e) : [];
+  const done = e.warmDone || [];
+  return h('div', { class: 'warmup', hidden: !sets.length },
+    h('span', { class: 'muted small' }, 'Aufwärmen, zählt nicht in die Statistik'),
+    h('div', { class: 'warm-sets' }, sets.map((s, i) => h('button', {
+      class: `warm ${done.includes(i) ? 'done' : ''}`, 'aria-pressed': String(done.includes(i)),
+      onclick: () => change(() => {
+        if (done.includes(i)) {
+          e.warmDone = done.filter(x => x !== i);
+        } else {
+          e.warmDone = [...done, i];
+          startRest(WARMUP_REST);
+        }
+      })
+    }, done.includes(i) && icon('check'), `${fmt.kg(s.w)} × ${s.r}`))));
+};
+
 const addExercise = () => sheet('Übung hinzufügen', close => {
   const input = h('input', { type: 'text', id: 'new-ex', list: 'known-ex', autocomplete: 'off', placeholder: 'z. B. Klimmzüge' });
   const names = new Set([
@@ -251,6 +308,7 @@ export const tile = (label, value, sub) =>
 const setText = s => (s.w === null ? 'Gewicht offen' : `${fmt.weight(s.w)} × ${s.r || 0}`);
 const setChanged = set => {
   root.querySelector('.set.active .set-val').textContent = setText(set);
+  root.querySelector('.warmup')?.replaceWith(warmup(exercise()));
   save();
 };
 
@@ -340,12 +398,15 @@ const draw = () => {
         h('button', { class: 'icon-btn', 'aria-label': 'Vorige Übung', disabled: a.current === 0, onclick: () => jump(a.current - 1) }, icon('back')),
         h('button', { class: 'btn small', onclick: overview }, icon('list'), `Übung ${a.current + 1} von ${a.exercises.length}`),
         h('button', { class: 'icon-btn', 'aria-label': 'Nächste Übung', disabled: a.current === a.exercises.length - 1, onclick: () => jump(a.current + 1) }, icon('next'))),
-      h('h1', {}, e.name),
+      h('div', { class: 'ex-title' }, h('h1', {}, e.name),
+        !isDone(e) && h('button', { class: 'btn small', onclick: swap }, icon('swap'), 'Tauschen')),
+      e.planned && h('p', { class: 'muted' }, `Ersatz für ${e.planned}`),
       h('p', { class: 'goal' }, goal),
       e.hint && h('p', { class: 'muted' }, e.hint),
       last?.note && h('p', { class: 'muted' }, `Letzte Notiz: ${last.note}`),
       e.kind === 'up' && h('p', { class: 'hint good' }, `Letztes Mal alle Sätze geschafft. Heute ${fmt.kg(e.step)} kg mehr.`),
       e.kind === 'new' && h('p', { class: 'hint' }, 'Erstes Mal: Wähle ein Gewicht, bei dem am Satzende noch 1 bis 2 Wiederholungen möglich wären.'),
+      warmup(e),
       rows,
       h('div', { class: 'row-actions' },
         h('button', {
@@ -360,7 +421,13 @@ const draw = () => {
         }, icon('minus'), 'Satz'),
         !noteOpen && !e.note && h('button', {
           class: 'btn text', onclick: () => { noteOpen = true; draw(); root.querySelector('textarea').focus(); }
-        }, 'Notiz')),
+        }, 'Notiz'),
+        !hasWarmup(e) && !e.sets.some(s => s.done) && h('button', {
+          class: 'btn text', onclick: () => {
+            if (!(e.sets[0]?.w > 0)) return toast('Bitte zuerst das Arbeitsgewicht eintragen.');
+            change(() => { e.warmShow = true; });
+          }
+        }, 'Aufwärmen')),
       (noteOpen || e.note) && noteField),
     h('div', { class: 'dock' },
       a.restEnd && h('div', { class: 'rest' },

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as s from '../docs/js/stats.js';
+import { alternatives, catalogEntry } from '../docs/js/alternatives.js';
 import { defaultPlan } from '../docs/js/default-plan.js';
 
 const sess = (date, day, name, sets, extra = {}) =>
@@ -50,4 +51,27 @@ test('Bestleistungen und neue Rekorde', () => {
 test('Sätze pro Muskelgruppe werden über Wochen gemittelt', () => {
   const list = [sess('2027-01-04', 'A', 'x', [[1, 1], [1, 1]]), sess('2027-01-11', 'A', 'x', [[1, 1], [1, 1], [1, 1], [1, 1]])];
   assert.deepEqual(s.muscleSetsPerWeek(list, '2027-01-12'), [{ muscle: 'Brust', value: 3 }]);
+});
+
+test('Aufwärmsätze steigen an, sind gerundet und bleiben unter dem Arbeitsgewicht', () => {
+  const list = (w, repMax, step) => s.warmupSets(w, { repMax, step }).map(x => `${x.w}x${x.r}`);
+  assert.deepEqual(list(100, 8, 2.5), ['50x8', '70x5', '85x3']);
+  assert.deepEqual(list(82.5, 8, 2.5), ['42.5x8', '57.5x5', '70x3']);
+  assert.deepEqual(list(24, 10, 2), ['12x8', '16x5']);
+  assert.deepEqual(list(5, 8, 2.5), ['2.5x8']);
+  assert.deepEqual(list(null, 8, 2.5), []);
+  assert.deepEqual(list(0, 8, 0), []);
+});
+
+test('jede Übung im Startplan hat Alternativen', () => {
+  for (const e of defaultPlan.days.flatMap(d => d.exercises)) {
+    const list = alternatives(e.name, e.muscle);
+    assert.ok(list.length >= 2, e.name);
+    assert.ok(!list.includes(e.name));
+    assert.equal(catalogEntry(e.name).muscle, e.muscle);
+    assert.equal(catalogEntry(e.name).step, e.step, e.name);
+  }
+  assert.ok(alternatives('Eigene Übung', 'Waden').includes('Wadenheben'));
+  assert.deepEqual(alternatives('Unbekannt', ''), []);
+  assert.ok(alternatives('Latzug', 'Rücken', [{ name: 'Mein Zug', muscle: 'rücken' }]).includes('Mein Zug'));
 });
